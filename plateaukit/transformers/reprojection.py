@@ -1,6 +1,8 @@
+from itertools import islice
+
 import pyproj
 
-from plateaukit.readers.citygml.ir_models import IRDocument, IRGeometry
+from plateaukit.readers.citygml.ir_models import IRDocument
 from plateaukit.readers.citygml.reader import Readable
 
 from .geometry import GeometryTransformer
@@ -24,64 +26,50 @@ class ReprojectionTransformer(GeometryTransformer):
     ):
         self.target_epsg = target_epsg
 
-    def _reproject_geometry(self, geometry: IRGeometry):
-        depth = BOUNDARIES_DEPTH_MAPPING.get(geometry.type, None)
-
-        if depth is None:
-            raise ValueError(f"Unsupported geometry type: {geometry.type}")
-
-        # TODO: Type checking
-        if depth == 1:
-            new_bounds = list(self.transformer.itransform(geometry.boundaries))
-        elif depth == 2:
-            new_bounds = [
-                list(self.transformer.itransform(bounds))
-                for bounds in geometry.boundaries
-            ]
-        elif depth == 3:
-            new_bounds = [
-                [list(self.transformer.itransform(bounds)) for bounds in surface]
-                for surface in geometry.boundaries
-            ]
-        elif depth == 4:
-            new_bounds = [
-                [
-                    [list(self.transformer.itransform(bounds)) for bounds in region]
-                    for region in surface
-                ]
-                for surface in geometry.boundaries
-            ]
-        elif depth == 5:
-            new_bounds = [
-                [
-                    [
-                        [list(self.transformer.itransform(bounds)) for bounds in solid]
-                        for solid in composite
-                    ]
-                    for composite in geometry.boundaries
-                ]
-            ]
-        else:
-            raise ValueError(f"Invalid depth: {depth}")
-
-        geometry.boundaries = new_bounds
-
-        return geometry
-
     def transform(self, readable: Readable):
         readable.transformers.append(self)
-
         return readable
 
     def transform_document(self, document: IRDocument):
-        origin_epsg = document.metadata.epsg  # TODO: Check this
+        origin = document.metadata.epsg
+        if origin == self.target_epsg:
+            return document
+        if getattr(self, "_origin", None) != origin:
+            self.transformer = pyproj.Transformer.from_crs(origin, self.target_epsg)
+            self._origin = origin
 
-        self.transformer = pyproj.Transformer.from_crs(origin_epsg, self.target_epsg)
+        # Combine small rings across objects to amortize the pyproj call.
+        coordinates = []
+        destinations = []
 
-        for city_object in document.city_objects:
-            for i, geom in enumerate(city_object.geometry):
-                city_object.geometry[i] = self._reproject_geometry(geom)
+        def flush():
+            if not coordinates:
+                return
+            x, y, z = zip(*coordinates)
+            transformed = iter(zip(*self.transformer.transform(x, y, z)))
+            for target, size in destinations:
+                target.extend(islice(transformed, size))
+            coordinates.clear()
+            destinations.clear()
 
+        def collect(bounds, depth):
+            if depth > 1:
+                return [collect(child, depth - 1) for child in bounds]
+            result = []
+            for start in range(0, len(bounds), 8192):
+                points = bounds[start : start + 8192]
+                coordinates.extend(points)
+                destinations.append((result, len(points)))
+                if len(coordinates) >= 8192:
+                    flush()
+            return result
+
+        for obj in document.city_objects:
+            for geometry in obj.geometry:
+                depth = BOUNDARIES_DEPTH_MAPPING.get(geometry.type)
+                if not depth:
+                    raise ValueError(f"Unsupported geometry type: {geometry.type}")
+                geometry.boundaries = collect(geometry.boundaries, depth)
+        flush()
         document.metadata.epsg = self.target_epsg
-
         return document

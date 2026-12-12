@@ -113,3 +113,38 @@ def test_conversion_summary(sample, monkeypatch):
         ds.to_geojson(path, selection=["b", "bad"])
     assert reports == [(3, 1, 1, 1)]
     assert len(json.loads(path.read_bytes())["features"]) == 1
+
+
+def test_large_reprojection_keeps_topology():
+    from plateaukit.transformers.reprojection import ReprojectionTransformer
+
+    ring = [(35, 139 + i / 100000, 9) for i in range(9000)]
+    geom = IRGeometry("Solid", "2", [[[ring, ring[:4]]]])
+    doc = IRDocument(IRMetadata(4326), [IRCityObject("Building", "x", [geom])])
+    ReprojectionTransformer(target_epsg=3857).transform_document(doc)
+    outer, inner = geom.boundaries[0][0]
+    assert len(outer) == 9000 and inner == outer[:4]
+    assert outer[8192] == pytest.approx(
+        Transformer.from_crs(4326, 3857).transform(*ring[8192])
+    )
+
+
+def test_cli_strict_and_ground(sample):
+    from click.testing import CliRunner
+    from plateaukit.cli.cli import cli
+
+    _, path = sample
+    folder = path.parent / "udx" / "bldg"
+    runner = CliRunner()
+    source = folder / "one.gml"
+    for fmt in ("geojson", "cityjson"):
+        result = runner.invoke(
+            cli, ["export-" + fmt, "--ground", "--strict", str(source), str(path)]
+        )
+        assert result.exit_code == 0, result.exception
+        data = json.loads(path.read_bytes())
+        if fmt == "cityjson":
+            assert min(v[2] for v in data["vertices"]) == 0
+    source.write_bytes(document('<bldg:Invalid gml:id="fail"/>').getvalue())
+    result = runner.invoke(cli, ["export-cityjson", "--strict", str(source), str(path)])
+    assert result.exit_code != 0 and "fail" in str(result.exception)
