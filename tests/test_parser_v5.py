@@ -130,3 +130,36 @@ def test_v5_point_cloud_metadata_and_inline_points():
     assert external["pointFileSrsName"] == "EPSG:6697"
     assert inline["id"] == "pcl_2"
     assert inline["points"] == [(36.0, 137.0, 10.0)]
+
+
+def test_codelists_parse_only_once_across_members_and_files(monkeypatch):
+    from plateaukit.readers.citygml.parsers import CodelistParser
+
+    calls = []
+    original = CodelistParser.parse
+
+    def track(self, file):
+        calls.append(file)
+        return original(self, file)
+
+    monkeypatch.setattr(CodelistParser, "parse", track)
+    used = BytesIO(CODES)
+    parser = PLATEAUCityGMLParser(
+        codelist_file_map={
+            "../../codelists/river.xml": used,
+            "../../codelists/unused.xml": BytesIO(b"unused"),
+        }
+    )
+    for prefix in ("../../", "../../../../"):
+        stream = BytesIO(
+            f"""<CityModel xmlns="http://www.opengis.net/citygml/2.0"
+            xmlns:gml="http://www.opengis.net/gml"
+            xmlns:luse="http://www.opengis.net/citygml/landuse/2.0">
+            <gml:boundedBy><gml:Envelope srsName="http://www.opengis.net/def/crs/EPSG/0/6697"/></gml:boundedBy>
+            <cityObjectMember><luse:LandUse gml:id="x">
+            <gml:name codeSpace="{prefix}codelists/river.xml">101</gml:name>
+            </luse:LandUse></cityObjectMember></CityModel>""".encode()
+        )
+        (obj,) = parser.parse(stream).city_objects
+        assert obj.attributes["name"] == "Test River"
+    assert calls == [used]

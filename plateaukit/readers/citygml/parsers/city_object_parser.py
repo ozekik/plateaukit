@@ -4,6 +4,7 @@ from lxml import etree
 from plateaukit.readers.citygml.constants import default_nsmap
 from plateaukit.readers.citygml.extractors import city_object_extractors as extractors
 from plateaukit.readers.citygml.ir_models import Building, IRCityObject
+from plateaukit.readers.citygml.parsers.codelist_parser import Codelists
 from plateaukit.readers.citygml.parsers.geometry_parser import GeometryParser
 from plateaukit.readers.citygml.parsers.namespaces import WATER, namespaces
 from plateaukit.readers.citygml.parsers.xml_models.city_object import CityObjectXML
@@ -30,11 +31,15 @@ class CityObjectParser:
         *,
         transformer: pyproj.Transformer | None = None,
         nsmap: dict[str, str],
-        codelist_map: dict | None = None,
+        codelist_map: Codelists | dict | None = None,
     ):
         self.transformer = transformer
         self.nsmap = namespaces(nsmap)
-        self.codelist_map = codelist_map or {}
+        self.codelist_map = (
+            codelist_map
+            if isinstance(codelist_map, Codelists)
+            else Codelists(codelist_map)
+        )
         self.geometry_parser = GeometryParser(transformer=transformer)
 
 

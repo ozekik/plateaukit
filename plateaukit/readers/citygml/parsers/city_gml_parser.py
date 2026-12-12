@@ -11,7 +11,7 @@ from plateaukit.readers.citygml.ir_models import IRCityObject, IRDocument
 from plateaukit.readers.citygml.parsers.city_object_parser import (
     PLATEAUCityObjectParser,
 )
-from plateaukit.readers.citygml.parsers.codelist_parser import CodelistParser
+from plateaukit.readers.citygml.parsers.codelist_parser import Codelists
 
 
 class CityGMLParser:
@@ -28,6 +28,8 @@ class PLATEAUCityGMLParser(CityGMLParser):
     ):
         self.target_epsg = target_epsg
         self.codelist_file_map = codelist_file_map
+        self._codelists = Codelists(files=codelist_file_map)
+        self._transformers: dict[tuple[str, int], pyproj.Transformer] = {}
 
     def _get_epsg_code(self, infile: BinaryIO) -> str:
         tag = f"{{{default_nsmap['gml']}}}boundedBy"
@@ -53,19 +55,13 @@ class PLATEAUCityGMLParser(CityGMLParser):
         return root.nsmap
 
     def _object_parser(self, infile: BinaryIO) -> PLATEAUCityObjectParser:
-        transformer = pyproj.Transformer.from_crs(
-            self._get_epsg_code(infile), self.target_epsg
-        )
-        parser = CodelistParser()
-        codelists = {}
-        for path, file in (self.codelist_file_map or {}).items():
-            if file.seekable():
-                file.seek(0)
-            codelists[path] = parser.parse(file)
+        crs = (self._get_epsg_code(infile), self.target_epsg)
+        if crs not in self._transformers:
+            self._transformers[crs] = pyproj.Transformer.from_crs(*crs)
         return PLATEAUCityObjectParser(
-            transformer=transformer,
+            transformer=self._transformers[crs],
             nsmap=self._get_nsmap(infile),
-            codelist_map=codelists,
+            codelist_map=self._codelists,
         )
 
     def iterparse(

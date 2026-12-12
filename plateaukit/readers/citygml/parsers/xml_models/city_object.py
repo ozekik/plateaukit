@@ -2,12 +2,7 @@ import warnings
 
 from lxml import etree
 
-
-def _relative_code_path(name: str) -> str:
-    name = name.replace("\\", "/")
-    while name.startswith(("./", "../")):
-        name = name.split("/", 1)[1]
-    return name
+from plateaukit.readers.citygml.parsers.codelist_parser import Codelists
 
 
 class CityObjectXML:
@@ -18,11 +13,15 @@ class CityObjectXML:
         el: etree._Element,
         *,
         nsmap: dict[str, str],
-        codelist_map: dict[str, dict[str, str]] | None = None,
+        codelist_map: Codelists | dict[str, dict[str, str]] | None = None,
     ):
         self.tree = el
         self.nsmap = nsmap
-        self.codelist_map = codelist_map or {}
+        self.codelist_map = (
+            codelist_map
+            if isinstance(codelist_map, Codelists)
+            else Codelists(codelist_map or {})
+        )
 
     def _get_codespace_attribute(
         self, xpath: str, parent: etree._Element | None = None
@@ -37,19 +36,7 @@ class CityObjectXML:
         path = element.get("codeSpace")
         if path is None:
             return element.text
-        codes = self.codelist_map.get(path)
-        if codes is None:
-            # Relative paths vary with UDX nesting and Windows path separators.
-            suffix = _relative_code_path(path)
-            matches = [
-                codes
-                for name, codes in self.codelist_map.items()
-                if _relative_code_path(name) == suffix
-            ]
-            if len(matches) != 1:
-                return None
-            codes = matches[0]
-        return codes.get(element.text)
+        return self.codelist_map.lookup(path, element.text)
 
     def get_gml_id(self) -> str | None:
         object_id = self.tree.get(f"{{{self.nsmap['gml']}}}id")
