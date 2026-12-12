@@ -8,7 +8,7 @@ from time import perf_counter
 from zipfile import ZipFile
 
 from plateaukit.exporters.cityjson.writer import CityJSONWriter
-from plateaukit.exporters.geojson2.writer import GeoJSONWriter
+from plateaukit.exporters.geojson.writer import GeoJSONWriter
 from plateaukit.readers.citygml.reader import CityGMLReader
 
 

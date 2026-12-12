@@ -4,13 +4,9 @@ import click
 
 from plateaukit.cli.base import cli
 from plateaukit.core.dataset import load_dataset
-from plateaukit.exporters.cityjson.writer import CityJSONWriter
-from plateaukit.exporters.geojson2.writer import GeoJSONWriter
-from plateaukit.exporters.parallel_writer import ParallelWriter
+from plateaukit.core.export import ExportOptions, export
+from plateaukit.readers.citygml.source import DatasetSource
 from plateaukit.logger import set_log_level
-from plateaukit.readers.citygml.reader import CityGMLReader
-from plateaukit.transformers.filter_lod import LODFilteringTransformer
-from plateaukit.transformers.reprojection import ReprojectionTransformer
 
 
 @cli.command(name="export-cityjson", aliases=["generate-cityjson"])
@@ -71,25 +67,6 @@ def export_cityjson_cmd(
     if infiles and dataset_id:
         raise click.UsageError("Too many argument")
 
-    params = {}
-
-    # if precision:
-    #     params["precision"] = precision
-
-    # obj_types_map = {
-    #     "bldg": ["Building"],
-    #     "brid": ["Bridge"],
-    #     "tran": ["Road"],
-    #     # "dem": ["ReliefFeature"],
-    #     # "fld": ["LandUse"],
-    #     # "frn": ["WaterBody"],
-    #     # "lsld": ["TransportationComplex"],
-    #     # "luse": ["LandUse"],
-    #     # "urf": ["CityFurniture"],
-    # }
-
-    # obj_types = sum([obj_types_map[type] for type in types], [])
-
     if dataset_id:
         dataset = load_dataset(dataset_id)
         dataset.to_cityjson(
@@ -100,48 +77,18 @@ def export_cityjson_cmd(
             lod_mode=lod_mode,
             ground=ground,
             target_epsg=target_epsg,
-            **params,
         )
 
     else:
-        reader = CityGMLReader()
-        readable = reader.scan_files(
-            infiles,
-            codelist_infiles=None,
-            # codelist_infiles=codelist_infiles, # TODO: Fix this
-            # zipfile=file_path,  # TODO: Fix this
+        export(
+            DatasetSource.direct(infiles),
+            outfile,
+            ExportOptions(seq, split, target_epsg),
+            cityjson=True,
+            lod_mode=lod_mode,
         )
 
-        # transformers = [LODFilteringTransformer(mode=lod_mode)]
 
-        # TODO: Fix typing
-        transformers: list = [
-            LODFilteringTransformer(mode=lod_mode),
-        ]
-
-        if target_epsg:
-            transformers.append(ReprojectionTransformer(target_epsg=target_epsg))
-
-        for transformer in transformers:
-            readable = transformer.transform(readable)
-
-        parallel_writer = ParallelWriter(CityJSONWriter)
-        parallel_writer.transform(readable, str(outfile), seq=seq, split=split)
-
-        # NOTE: Old implementation
-        # exporters.cityjson.cityjson_from_citygml(
-        #     infiles,
-        #     outfile,
-        #     split=split,
-        #     seq=seq,
-        #     use_highest_lod=use_highest_lod,
-        #     ground=ground,
-        #     target_epsg=target_epsg,
-        #     **params,
-        # )
-
-
-# @click.command("generate-geojson")
 @cli.command(name="export-geojson", aliases=["generate-geojson"])
 @click.argument("infiles", nargs=-1)
 @click.argument("outfile", nargs=1, required=True)
@@ -202,32 +149,12 @@ def export_geojson_cmd(
             split=split,
         )
     else:
-        reader = CityGMLReader()
-        readable = reader.scan_files(
-            infiles,
-            codelist_infiles=None,
-            # codelist_infiles=codelist_infiles, # TODO: Fix this
-            # zipfile=file_path,  # TODO: Fix this
+        export(
+            DatasetSource.direct(infiles),
+            outfile,
+            ExportOptions(seq, split, target_epsg),
+            altitude=altitude,
         )
-
-        # TODO: Fix typing
-        transformers: list = []
-
-        if target_epsg:
-            transformers.append(ReprojectionTransformer(target_epsg=target_epsg))
-
-        for transformer in transformers:
-            readable = transformer.transform(readable)
-
-        parallel_writer = ParallelWriter(GeoJSONWriter)
-        parallel_writer.transform(
-            readable, str(outfile), seq=seq, split=split, altitude=altitude
-        )
-
-        # NOTE: Old implementation
-        # exporters.geojson.geojson_from_citygml(
-        #     infiles, outfile, types=types, seq=seq, split=split, **kwargs
-        # )
 
 
 @click.command("export-qmesh")
@@ -239,38 +166,3 @@ def export_qmesh_cmd(infiles, outfile):
     PLATEAU データセットから Quantized Mesh を出力します。(要 `pip install 'plateaukit[quantized_mesh]'`)
     """
     raise NotImplementedError()
-
-    # exporters.triangles_from_gml(infiles)
-
-
-# @cli.command("generate-gpkg")
-# @click.argument("infiles", nargs=-1, required=True)
-# @click.argument("outfile", nargs=1, required=True)
-# def generate_gpkg(infiles, outfile):
-#     """Generate GeoPackage from PLATEAU GeoJSON."""
-#     expanded_infiles = []
-#     for infile in infiles:
-#         expanded_infiles.extend(glob.glob(infile))
-#     exporters.utils.geojson_to_gpkg(expanded_infiles, outfile)
-
-
-# @cli.command("generate-heightmap")
-# @click.argument("infiles", nargs=-1)
-# @click.argument("outfile", nargs=1, required=True)
-# def generate_heightmap(infiles, outfile):
-#     """Generate GeoTIFF heightmap from PLATEAU CityGML."""
-#     expanded_infiles = []
-#     for infile in infiles:
-#         expanded_infiles.extend(glob.glob(infile))
-#     exporters.triangles_from_gml(expanded_infiles)
-
-
-# @cli.command("extract-properties")
-# @click.argument("infiles", nargs=-1, required=True)
-# @click.argument("outfile", nargs=1, required=True)
-# def extract_properties(infiles, outfile):
-#     """Extract properties from PLATEAU CityGML."""
-#     expanded_infiles = []
-#     for infile in infiles:
-#         expanded_infiles.extend(glob.glob(infile))
-#     run_async(extractors.commands.extract_properties(expanded_infiles, outfile))
