@@ -18,6 +18,7 @@ def to_cityjson(
     selection: list[str] | None = None,
     target_epsg: int | None = None,
     progress_messages: dict | None = None,
+    strict: bool = False,
     **kwargs,
 ):
     """Export CityJSON from PLATEAU datasets.
@@ -40,6 +41,7 @@ def to_cityjson(
             progress_messages,
             object_types=object_types,
             ground=ground,
+            strict=strict,
         ),
         cityjson=True,
         lod_mode=lod_mode,

@@ -10,6 +10,7 @@ from plateaukit import utils
 from plateaukit.readers.citygml import PLATEAUCityGMLParser
 
 from .ir_models import IRDocument, IRMetadata
+from .report import ConversionReport
 from .source import DatasetSource, archive_codelists, filesystem
 
 
@@ -77,6 +78,7 @@ class ConcurrentStatus:
 
 class CityGMLReader:
     def __init__(self, concurrent_status=None):
+        self.report = ConversionReport()
         self.concurrent_status = concurrent_status or ConcurrentStatus()
 
     def _make_codelist_file_map(self, codelist_infiles, base_path, *, zip_fs=None):
@@ -98,6 +100,7 @@ class CityGMLReader:
         codelist_infiles=None,
         zipfile=None,
         selection: list[str] | None = None,
+        strict: bool = False,
     ):
         """Return a Readable object for the given files."""
 
@@ -114,6 +117,7 @@ class CityGMLReader:
             codelist_infiles=codelist_infiles,
             zipfile=zipfile,
             selection=selection,
+            strict=strict,
         )
 
     def read_files(
@@ -124,6 +128,7 @@ class CityGMLReader:
         zipfile=None,
         target_epsg=4326,  # NOTE: Default to WGS84
         selection: list[str] | None = None,
+        strict: bool = False,
     ):
         objects = self.iter_objects(
             infiles,
@@ -131,6 +136,7 @@ class CityGMLReader:
             zipfile=zipfile,
             target_epsg=target_epsg,
             selection=selection,
+            strict=strict,
         )
         return IRDocument(IRMetadata(target_epsg), list(objects))
 
@@ -142,6 +148,7 @@ class CityGMLReader:
         zipfile=None,
         target_epsg=4326,  # NOTE: Default to WGS84
         selection: list[str] | None = None,
+        strict: bool = False,
     ):
         if codelist_infiles is None:
             if zipfile:
@@ -163,6 +170,8 @@ class CityGMLReader:
                 target_epsg=target_epsg, codelist_file_map=codelist_file_map
             )
 
+            parser.strict = strict
+            parser.report = self.report
             _open = zip_fs.open
 
             for infile in infiles:

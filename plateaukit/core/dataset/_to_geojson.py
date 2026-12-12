@@ -18,6 +18,7 @@ def to_geojson(
     selection: list[str] | None = None,
     target_epsg: int | None = None,
     progress_messages: dict | None = None,
+    strict: bool = False,
     **kwargs,
 ):
     """Export GeoJSON from PLATEAU datasets.
@@ -40,6 +41,7 @@ def to_geojson(
             progress_messages,
             object_types=object_types,
             ground=ground,
+            strict=strict,
         ),
         altitude=altitude,
         include_object_type=include_object_type,
@@ -56,6 +58,7 @@ def dem_to_geojson(
     target_epsg: int | None = None,
     target_reduction: float | None = None,
     progress_messages: dict | None = None,
+    strict: bool = False,
     **kwargs,
 ):
     """Export GeoJSON from PLATEAU dataset DEMs.
@@ -74,6 +77,8 @@ def dem_to_geojson(
     export(
         dataset_source(self.dataset_id, ["dem"]),
         outfile,
-        ExportOptions(seq, split, target_epsg, selection, progress_messages),
+        ExportOptions(
+            seq, split, target_epsg, selection, progress_messages, strict=strict
+        ),
         altitude=True,
     )

@@ -138,7 +138,7 @@ class Dataset:
         *,
         altitude: bool = True,
         types: list[str] = ["bldg"],
-        object_types=None,  # TODO: Handle this
+        object_types=None,
         include_object_type: bool = True,
         ground: bool = False,
         seq: bool = False,
@@ -146,6 +146,7 @@ class Dataset:
         selection: list[str] | None = None,
         target_epsg: int | None = None,
         progress_messages: dict | None = None,
+        strict: bool = False,
         # types: list[str] = ["bldg"],
         # altitude: bool = True,
         # include_type: bool = False,
@@ -176,6 +177,7 @@ class Dataset:
             selection=selection,
             target_epsg=target_epsg,
             progress_messages=progress_messages,
+            strict=strict,
             # altitude=altitude,
             # include_type=include_type,
             # seq=seq,
@@ -192,6 +194,7 @@ class Dataset:
         target_epsg: int | None = 4326,
         target_reduction: float | None = None,
         progress_messages: dict | None = None,
+        strict: bool = False,
     ):
         """Export GeoJSON from PLATEAU dataset DEMs.
 
@@ -212,6 +215,7 @@ class Dataset:
             target_epsg=target_epsg,
             target_reduction=target_reduction,
             progress_messages=progress_messages,
+            strict=strict,
         )
 
     def to_cityjson(
@@ -219,7 +223,7 @@ class Dataset:
         outfile: str | PathLike,
         *,
         types: list[str] = ["bldg"],
-        object_types=None,  # TODO: Handle this
+        object_types=None,
         lod_mode: Literal["highest", "all", "values"] = "highest",
         lod_values: list[str] | None = None,
         ground: bool = False,
@@ -228,6 +232,7 @@ class Dataset:
         selection: list[str] | None = None,
         target_epsg: int | None = None,
         progress_messages: dict | None = None,
+        strict: bool = False,
         **kwargs,
     ):
         """Export CityJSON from PLATEAU datasets.
@@ -255,6 +260,7 @@ class Dataset:
             selection=selection,
             target_epsg=target_epsg,
             progress_messages=progress_messages,
+            strict=strict,
             **kwargs,
         )
 

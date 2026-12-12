@@ -78,3 +78,38 @@ def test_ground(sample):
     doc = IRDocument(IRMetadata(4326), [IRCityObject("Building", "a", surfaces)])
     ShiftToGroundTransformer().transform_document(doc)
     assert [g.boundaries[0][0][0][2] for g in surfaces] == [12, 0]
+
+
+@pytest.mark.parametrize("seq", [False, True])
+@pytest.mark.parametrize("split", [1, 2])
+def test_strict_preserves_previous_output(sample, seq, split):
+    ds, path = sample
+    folder = path.parent / "udx" / "bldg"
+    (folder / "two.gml").write_bytes(
+        document('<bldg:Invalid gml:id="bad"/>').getvalue()
+    )
+    targets = (
+        [path] if split == 1 else [path.with_stem("out.1"), path.with_stem("out.2")]
+    )
+    for target in targets:
+        target.write_text("previous")
+    with pytest.raises(ValueError, match=r"two.gml.*bad.*Unknown object type"):
+        ds.to_geojson(path, strict=True, seq=seq, split=split)
+    assert all(target.read_text() == "previous" for target in targets)
+
+
+def test_conversion_summary(sample, monkeypatch):
+    from plateaukit.exporters import parallel_writer
+
+    ds, path = sample
+    (path.parent / "udx" / "bldg" / "bad.gml").write_bytes(
+        document('<bldg:Invalid gml:id="bad"/>').getvalue()
+    )
+    reports = []
+    monkeypatch.setattr(
+        parallel_writer.logger, "info", lambda msg, *args: reports.append(args)
+    )
+    with pytest.warns(UserWarning, match=r"bad.gml.*bad"):
+        ds.to_geojson(path, selection=["b", "bad"])
+    assert reports == [(3, 1, 1, 1)]
+    assert len(json.loads(path.read_bytes())["features"]) == 1

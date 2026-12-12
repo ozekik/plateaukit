@@ -31,6 +31,7 @@ class ExportOptions:
     progress_messages: dict | None = None
     object_types: list[str] | None = None
     ground: bool = False
+    strict: bool = False
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,7 @@ def export(
         codelist_infiles=source.codelists,
         zipfile=source.archive,
         selection=options.selection,
+        strict=options.strict,
     )
     if options.object_types is not None:
         names = options.object_types

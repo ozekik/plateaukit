@@ -46,7 +46,11 @@ from plateaukit.readers.citygml.source import DatasetSource
 # #     "--precision",
 # #     help="Number of decimal places to keep for geometry vertices (default: 16).",
 # )
+@click.option(
+    "--strict", is_flag=True, help="Fail on the first unreadable city object."
+)
 def export_cityjson_cmd(
+    strict,
     infiles,
     outfile,
     dataset_id,
@@ -77,6 +81,7 @@ def export_cityjson_cmd(
             seq=seq,
             lod_mode=lod_mode,
             ground=ground,
+            strict=strict,
             target_epsg=target_epsg,
         )
 
@@ -84,7 +89,7 @@ def export_cityjson_cmd(
         export(
             DatasetSource.direct(infiles),
             outfile,
-            ExportOptions(seq, split, target_epsg, ground=ground),
+            ExportOptions(seq, split, target_epsg, ground=ground, strict=strict),
             cityjson=True,
             lod_mode=lod_mode,
         )
@@ -115,7 +120,11 @@ def export_cityjson_cmd(
 @click.option(
     "--ground", is_flag=True, help="Shift each object's lowest elevation to zero"
 )
+@click.option(
+    "--strict", is_flag=True, help="Fail on the first unreadable city object."
+)
 def export_geojson_cmd(
+    strict,
     ground,
     infiles,
     outfile,
@@ -149,6 +158,7 @@ def export_geojson_cmd(
             outfile,
             altitude=altitude,
             ground=ground,
+            strict=strict,
             target_epsg=target_epsg,
             types=types,
             seq=seq,
@@ -158,7 +168,7 @@ def export_geojson_cmd(
         export(
             DatasetSource.direct(infiles),
             outfile,
-            ExportOptions(seq, split, target_epsg, ground=ground),
+            ExportOptions(seq, split, target_epsg, ground=ground, strict=strict),
             altitude=altitude,
         )
 
