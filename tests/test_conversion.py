@@ -131,6 +131,7 @@ def test_large_reprojection_keeps_topology():
 
 def test_cli_strict_and_ground(sample):
     from click.testing import CliRunner
+
     from plateaukit.cli.cli import cli
 
     _, path = sample

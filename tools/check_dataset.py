@@ -24,10 +24,12 @@ def check(key, archive, folder):
     assert "bldg" in info.output
     dataset = load_dataset(key)
     print("info", round(perf_counter() - start, 3), flush=True)
+    ids = {}
     for name in ("geojson", "cityjson"):
+        ids[name] = set()
         path = folder / name
         start = perf_counter()
-        getattr(dataset, "to_" + name)(path, seq=True)
+        getattr(dataset, "to_" + name)(path, seq=True, strict=True)
         with path.open(encoding="utf8") as stream:
             if name == "cityjson":
                 assert json.loads(next(stream))["type"] == "CityJSON"
@@ -35,16 +37,19 @@ def check(key, archive, folder):
             for line in stream:
                 item = json.loads(line)
                 if name == "geojson":
-                    assert item["geometry"]
+                    assert item["geometry"]["type"]
+                    ids[name].add(item["properties"]["gmlId"])
                 else:
-                    assert item["CityObjects"]
+                    assert item["CityObjects"] and item["vertices"]
+                    ids[name].update(item["CityObjects"])
                 count += 1
-        assert count
+        assert count and count == len(ids[name])
         print(name, count, round(perf_counter() - start, 3), flush=True)
     start = perf_counter()
     prebuild(key, split=2)
     frame = dataset.load_gdf()["bldg"]
     assert not frame.empty and frame.crs
+    assert ids["geojson"] == ids["cityjson"] == set(frame["gmlId"])
     assert len(dataset.area_from_bbox(list(frame.total_bounds)).gdf) == len(frame)
     print("prebuild+query", len(frame), round(perf_counter() - start, 3), flush=True)
 

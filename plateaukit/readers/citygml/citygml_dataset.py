@@ -50,19 +50,19 @@ class CityGMLDataset:
     def udx_dirs(self):
         """List UDX directories in the dataset."""
 
-        pat = re.compile(r".*udx\/([^\/]*?)\/$")
+        pat = re.compile(r"(?:.*/)?udx/([^/]+)/")
 
         if self.file_path.is_dir():
             return {
                 d.name: str(d) for d in (self.file_path / "udx").iterdir() if d.is_dir()
             }
         with zipfile.ZipFile(self.file_path) as f:
-            namelist = f.namelist()
-            dirs = {
-                pat.match(target).group(1): str(Path("/", pat.match(target).group(0)))
-                for target in namelist
-                if pat.match(target)
-            }
+            # ZIP directory entries are optional. Infer layers from file paths too.
+            dirs = {}
+            for target in f.namelist():
+                match = pat.match(target)
+                if match:
+                    dirs[match[1]] = str(PurePosixPath("/", match[0]))
 
         return dirs
 

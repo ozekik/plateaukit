@@ -37,3 +37,21 @@ def test_nested_udx(tmp_path):
     )
     with pytest.raises(RuntimeError, match="bldg"):
         DatasetSource.from_path(archive, ["bldg"], "sample")
+
+
+def test_info_without_explicit_directory_entries(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from plateaukit.readers.citygml import CityGMLDataset
+
+    archive = tmp_path / "subset.zip"
+    with ZipFile(archive, "w") as z:
+        z.writestr("subset/udx/fld/river/a.gml", "")
+        z.writestr("subset/udx/bldg/b.gml", "")
+    monkeypatch.setattr(
+        "plateaukit.readers.citygml.citygml_dataset.Config",
+        lambda: SimpleNamespace(datasets={"subset": {"citygml": str(archive)}}),
+    )
+    dataset = CityGMLDataset("subset")
+    assert dataset.udx_dirs() == {"fld": "/subset/udx/fld", "bldg": "/subset/udx/bldg"}
+    assert dataset._list_udx_files("fld") == ["/subset/udx/fld/river/a.gml"]
