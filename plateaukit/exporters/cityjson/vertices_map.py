@@ -1,29 +1,19 @@
-from bidict import bidict
-
-
 class VerticesMap:
-    counter: int
-    index_by_vertex: bidict[tuple[float, float, float], int]
+    """Deduplicate vertices in insertion order with one dictionary lookup."""
 
     def __init__(self):
-        self.counter = 0
-        self.index_by_vertex = bidict()
+        self.index_by_vertex: dict[tuple[float, float, float], int] = {}
+
+    @property
+    def counter(self):
+        return len(self.index_by_vertex)
 
     def to_index(self, vertex: tuple[float, float, float]):
-        if vertex not in self.index_by_vertex:
-            self.index_by_vertex[vertex] = self.counter
-            self.counter += 1
-        return self.index_by_vertex[vertex]
-
-    # def to_vertex(self, index):
-    #     return self.index_by_vertex.inverse[index]
-
-    # def exists_index(self, index):
-    #     return index in self.index_by_vertex.inverse
+        return self.index_by_vertex.setdefault(vertex, len(self.index_by_vertex))
 
     @property
     def vertices(self):
-        return list(self.index_by_vertex.keys())
+        return list(self.index_by_vertex)
 
     def __contains__(self, vertex):
         return vertex in self.index_by_vertex
