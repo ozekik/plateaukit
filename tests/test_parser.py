@@ -106,3 +106,24 @@ def test_stream_filter_and_rewind():
     parser = PLATEAUCityGMLParser()
     assert [o.id for o in parser.iterparse(stream, selection=["b"])] == ["b"]
     assert stream.tell() == 0
+
+
+def test_tin_relief():
+    root = etree.fromstring(f"""<dem:ReliefFeature {DECL} gml:id="dem">
+      <dem:reliefComponent><dem:TINRelief><dem:tin><gml:Triangle>{RING}</gml:Triangle>
+      </dem:tin></dem:TINRelief></dem:reliefComponent></dem:ReliefFeature>""")
+    obj = PLATEAUCityObjectParser(nsmap=NS).parse(root)
+    assert obj.type == "TINRelief"
+    (geom,) = obj.geometry
+    assert geom.type == "CompositeSurface"
+    assert geom.boundaries == [[[(1, 2, 3), (4, 5, 6), (7, 8, 9)]]]
+
+
+def test_eager_parse_includes_first_member_and_skips_unknown_members():
+    stream = document(
+        '<tran:Road gml:id="a"/>', "<core:Unknown/>", '<tran:Road gml:id="b"/>'
+    )
+    with pytest.warns(UserWarning, match="Unknown object type"):
+        result = PLATEAUCityGMLParser().parse(stream)
+    assert [o.id for o in result.city_objects] == ["a", "b"]
+    assert PLATEAUCityGMLParser().parse(document()).city_objects == []

@@ -1,27 +1,39 @@
+"""CityGML intermediate representation shared by readers, transforms and writers."""
+
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeAlias, TypedDict
+
+Point: TypeAlias = tuple[float, float, float]
+Ring: TypeAlias = list[Point]
+Surface: TypeAlias = list[Ring]
+# Writers may replace coordinates with integer indices before serialization.
+Boundary: TypeAlias = Point | int | list["Boundary"]
+
+
+class SurfaceSemantics(TypedDict):
+    surfaces: list[dict[str, str]]
+    values: list[int]
 
 
 @dataclass
 class IRGeometry:
-    """A CityGML Geometry."""
-
     type: str
     lod: str
-    boundaries: list[Any]
-    semantics: dict[str, Any] | None = None
+    boundaries: list[Boundary]
+    semantics: SurfaceSemantics | None = None
 
 
 @dataclass
 class IRCityObject:
-    """A CityGML CityObject."""
-
     type: str
-    id: str | None  # TODO: Make id required
+    id: str | None
     geometry: list[IRGeometry]
     attributes: dict[str, Any] | None = None
-    # children: list[Self] | None = None
-    # parent: Self | None = None
+
+
+@dataclass
+class Building(IRCityObject):
+    address: dict | None = None
 
 
 @dataclass
@@ -31,7 +43,5 @@ class IRMetadata:
 
 @dataclass
 class IRDocument:
-    """A CityGML document (Metadata and a collection of CityObjects)"""
-
-    metadata: Any
+    metadata: IRMetadata | None
     city_objects: list[IRCityObject]

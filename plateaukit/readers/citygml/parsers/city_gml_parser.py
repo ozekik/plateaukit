@@ -1,14 +1,13 @@
 import re
 import warnings
-from io import IOBase
-from itertools import chain
+from collections.abc import Iterator
 from typing import BinaryIO
 
 import pyproj
 from lxml import etree
 
 from plateaukit.readers.citygml.constants import default_nsmap
-from plateaukit.readers.citygml.ir_models import IRDocument
+from plateaukit.readers.citygml.ir_models import IRCityObject, IRDocument
 from plateaukit.readers.citygml.parsers.city_object_parser import (
     PLATEAUCityObjectParser,
 )
@@ -20,170 +19,93 @@ class CityGMLParser:
 
 
 class PLATEAUCityGMLParser(CityGMLParser):
-    """A parser for PLATEAU CityGML.
+    """Stream CityGML members in document order, using the requested target CRS."""
 
-    Attributes:
-        target_epsg: Target EPSG code.
-        codelist_file_map: A map from codelist path to file object.
-    """
-
-    target_epsg: int
-    codelist_file_map: dict[str, BinaryIO] | None = None
-
-    def __init__(self, target_epsg: int = 4326, codelist_file_map=None):
+    def __init__(
+        self,
+        target_epsg: int = 4326,
+        codelist_file_map: dict[str, BinaryIO] | None = None,
+    ):
         self.target_epsg = target_epsg
         self.codelist_file_map = codelist_file_map
 
-    def _get_epsg_code(self, infile: IOBase) -> str | None:
-        """Extract EPSG code from CityGML tree."""
+    def _get_epsg_code(self, infile: BinaryIO) -> str:
         tag = f"{{{default_nsmap['gml']}}}boundedBy"
-        path = "gml:Envelope"
-
-        srs_name = None
-        for _ev, el in etree.iterparse(infile, events=("end",), tag=tag):
-            result = el.find(path, default_nsmap)
-            found = result is not None
-            if result is not None:
-                srs_name = result.get("srsName")
+        for _, el in etree.iterparse(infile, events=("end",), tag=tag):
+            envelope = el.find("gml:Envelope", default_nsmap)
+            if envelope is None:
+                continue
+            srs_name = envelope.get("srsName")
+            if not srs_name:
                 break
-            el.clear()
+            match = re.match(r"http://www.opengis.net/def/crs/EPSG/0/(\d+)", srs_name)
+            if not match:
+                raise ValueError("Failed to parse EPSG code")
+            infile.seek(0)
+            return match.group(1)
+        raise ValueError("EPSG code not found")
 
-        if srs_name is None:
-            raise Exception("EPSG code not found")
-
-        m = re.match(r"http://www.opengis.net/def/crs/EPSG/0/(\d+)", srs_name)
-
-        if not m:
-            raise Exception("Failed to parse EPSG code")
-
+    def _get_nsmap(self, infile: BinaryIO) -> dict[str, str]:
+        _, root = next(etree.iterparse(infile, events=("start",)))
         infile.seek(0)
+        return {**default_nsmap, **root.nsmap}
 
-        return m.group(1)
-
-    def _get_nsmap(self, infile: IOBase) -> dict[str, str]:
-        """Extract namespace map from CityGML document."""
-
-        itertree = etree.iterparse(infile)
-        _, root = next(itertree)
-        nsmap = root.nsmap
-
-        infile.seek(0)
-
-        return nsmap  # TODO: Fix typing
-
-    def iterparse(self, infile, selection: list[str] | None = None):
-        src_epsg = self._get_epsg_code(infile)  # 6697
-
-        # TODO: Accept options like always_xy
-        transformer = pyproj.Transformer.from_crs(src_epsg, self.target_epsg)
-
-        # Parse codelists
-        codelist_map = None
-
-        if self.codelist_file_map:
-            codelist_map = dict()
-
-            parser = CodelistParser()
-
-            for path, file_obj in self.codelist_file_map.items():
-                codelist = parser.parse(file_obj)
-                codelist_map[path] = codelist
-
-        nsmap = self._get_nsmap(infile)
-
-        co_parser = PLATEAUCityObjectParser(
-            transformer=transformer, nsmap=nsmap, codelist_map=codelist_map
+    def _object_parser(self, infile: BinaryIO) -> PLATEAUCityObjectParser:
+        transformer = pyproj.Transformer.from_crs(
+            self._get_epsg_code(infile), self.target_epsg
+        )
+        parser = CodelistParser()
+        codelists = {}
+        for path, file in (self.codelist_file_map or {}).items():
+            if file.seekable():
+                file.seek(0)
+            codelists[path] = parser.parse(file)
+        return PLATEAUCityObjectParser(
+            transformer=transformer,
+            nsmap=self._get_nsmap(infile),
+            codelist_map=codelists,
         )
 
-        tag = f"{{{nsmap['core']}}}cityObjectMember"
+    def iterparse(
+        self, infile: BinaryIO, selection: list[str] | None = None
+    ) -> Iterator[IRCityObject]:
+        yield from self._members(infile, selection, match_building_id=False)
 
-        itertree = etree.iterparse(infile, events=("end",), tag=tag)
-        _, root = next(itertree)
+    def _members(
+        self, infile: BinaryIO, selection: list[str] | None, *, match_building_id: bool
+    ) -> Iterator[IRCityObject]:
+        parser = self._object_parser(infile)
+        tag = f"{{{parser.nsmap['core']}}}cityObjectMember"
+        try:
+            for _, member in etree.iterparse(infile, events=("end",), tag=tag):
+                try:
+                    element = next(member.iterchildren(tag=etree.Element), None)
+                    if element is None:
+                        continue
+                    obj = parser.parse(element)
+                except Exception as exc:  # noqa: BLE001 - isolate failures to one CityGML member
+                    warnings.warn(str(exc), stacklevel=2)
+                    continue
+                finally:
+                    # Release malformed and filtered members as well as successful ones.
+                    member.clear()
+                    while member.getprevious() is not None:
+                        del member.getparent()[0]
 
-        dirty = False
+                if (
+                    selection
+                    and obj.id not in selection
+                    and (
+                        not match_building_id
+                        or (obj.attributes or {}).get("building_id") not in selection
+                    )
+                ):
+                    continue
+                yield obj
+        finally:
+            if not infile.closed:
+                infile.seek(0)
 
-        for _ev, el in chain([(_, root)], itertree):
-            it = el.iterchildren()
-            co_element = next(it)
-            try:
-                obj = co_parser.parse(co_element)
-            except Exception as e:
-                warnings.warn(str(e))
-                dirty = True
-                continue
-
-            # TODO: Improve performance
-            # building_id = (
-            #     obj.attributes.get("building_id", None) if obj.attributes else None
-            # )
-            if selection and (obj.id not in selection and (obj.id not in selection)):
-                continue
-
-            yield obj
-
-            # NOTE: `if not dirty` is somehow required to avoid stucking in the loop
-            if not dirty:
-                el.clear()
-                root.clear()
-
-        infile.seek(0)
-
-    def parse(self, infile, selection: list[str] | None = None):
-        src_epsg = self._get_epsg_code(infile)  # 6697
-
-        # TODO: Accept options like always_xy
-        transformer = pyproj.Transformer.from_crs(src_epsg, self.target_epsg)
-
-        # Parse codelists
-        codelist_map = None
-
-        if self.codelist_file_map:
-            codelist_map = dict()
-
-            parser = CodelistParser()
-
-            for path, file_obj in self.codelist_file_map.items():
-                codelist = parser.parse(file_obj)
-                codelist_map[path] = codelist
-
-        nsmap = self._get_nsmap(infile)
-
-        co_parser = PLATEAUCityObjectParser(
-            transformer=transformer, nsmap=nsmap, codelist_map=codelist_map
-        )
-
-        objects = []
-
-        tag = f"{{{nsmap['core']}}}cityObjectMember"
-
-        itertree = etree.iterparse(infile, events=("end",), tag=tag)
-        _, root = next(itertree)
-
-        for _ev, el in itertree:
-            it = el.iterchildren()
-            co_element = next(it)
-
-            try:
-                obj = co_parser.parse(co_element)
-            except Exception as e:
-                warnings.warn(str(e))
-                continue
-
-            # TODO: Improve performance
-            building_id = (
-                obj.attributes.get("building_id", None) if obj.attributes else None
-            )
-            if selection and (
-                obj.id not in selection and (building_id not in selection)
-            ):
-                continue
-
-            # TODO: Memory optimization
-            objects.append(obj)
-
-            el.clear()
-            root.clear()
-
-        infile.seek(0)
-
-        return IRDocument(metadata=None, city_objects=objects)
+    def parse(self, infile: BinaryIO, selection: list[str] | None = None) -> IRDocument:
+        objects = self._members(infile, selection, match_building_id=True)
+        return IRDocument(metadata=None, city_objects=list(objects))

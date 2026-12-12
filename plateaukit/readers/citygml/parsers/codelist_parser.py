@@ -4,27 +4,16 @@ from plateaukit.readers.citygml.constants import default_nsmap
 
 
 class CodelistParser:
-    """A parser for codelists."""
+    """Read code → label mappings from a GML dictionary."""
 
-    def __init__(self):
-        pass
-
-    def parse(self, infile):
-        tree = etree.parse(infile)
-        root = tree.getroot()
-
-        result = dict()
-
-        for el in root.iterfind(".//gml:dictionaryEntry/gml:Definition", default_nsmap):
-            # print(el)
-
-            el_key = el.find("./gml:name", default_nsmap)
-            key = el_key.text if el_key is not None else None
-
-            el_value = el.find("./gml:description", default_nsmap)
-            value = el_value.text if el_value is not None else None
-
-            if key is not None:
-                result[key] = value
-
+    def parse(self, infile) -> dict[str, str | None]:
+        root = etree.parse(infile).getroot()
+        result = {}
+        for definition in root.iterfind(
+            ".//gml:dictionaryEntry/gml:Definition", default_nsmap
+        ):
+            key = definition.find("gml:name", default_nsmap)
+            if key is not None and key.text is not None:
+                label = definition.find("gml:description", default_nsmap)
+                result[key.text] = label.text if label is not None else None
         return result

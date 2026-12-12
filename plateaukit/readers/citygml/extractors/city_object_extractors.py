@@ -211,3 +211,22 @@ def get_address(xml: CityObjectXML) -> dict | None:
     }
 
     return addr
+
+
+def building_attributes(xml: CityObjectXML) -> dict:
+    """Keep the building ID even when missing, omit absent optional attributes."""
+    optional = {
+        "measured_height": get_measured_height(xml),
+        "year_of_construction": get_year_of_construction(xml),
+        "storeys_above_ground": get_storeys_above_ground(xml),
+        "storeys_below_ground": get_storeys_below_ground(xml),
+        "name": get_name(xml),
+        "usage": get_usage(xml),
+        "district_plan": get_district_plan(xml),
+        "river_flooding_risk": get_river_flooding_risks(xml),
+        "districts_and_zones_type": get_districts_and_zones_type(xml),
+    }
+    return {
+        "building_id": get_building_id(xml),
+        **{k: v for k, v in optional.items() if v is not None},
+    }
