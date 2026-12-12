@@ -245,7 +245,7 @@ class CityJSONWriter:
 
         result = self.transform(document, seq=seq)
 
-        with open(outfile, "w") as f:
+        with open(outfile, "w", encoding="utf-8") as f:
             if seq:
                 for line in result:
                     f.write(

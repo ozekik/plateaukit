@@ -35,29 +35,24 @@ class FeatureGenerator:
     ):
 
         for obj in document.city_objects:
-            geom = next(filter(lambda x: x.lod == "0", obj.geometry), None)
-            if geom is None:
-                geom = next(filter(lambda x: x.lod == "1", obj.geometry), None)
-            if geom is None:
-                geom = next(filter(lambda x: x.lod == "2", obj.geometry), None)
-
+            geom = min(
+                (g for g in obj.geometry if g.boundaries),
+                key=lambda g: g.lod,
+                default=None,
+            )
             if geom is None:
                 continue
 
-            base_polygons = [surface[0] for surface in geom.boundaries]
-
-            if self.altitude:
-                base_polygons = [
-                    list(map(lambda x: [x[1], x[0], x[2]], base_polygon))
-                    for base_polygon in base_polygons
-                ]
-            else:
-                base_polygons = [
-                    list(map(lambda x: [x[1], x[0]], base_polygon))
-                    for base_polygon in base_polygons
-                ]
-
-            polygons = [Polygon([base_polygon]) for base_polygon in base_polygons]
+            surfaces = geom.boundaries[0] if geom.type == "Solid" else geom.boundaries
+            polygons = [
+                Polygon(
+                    [
+                        [[y, x, z] if self.altitude else [y, x] for x, y, z in ring]
+                        for ring in surface
+                    ]
+                )
+                for surface in surfaces
+            ]
 
             properties = dict(obj.attributes) if obj.attributes else {}
 
@@ -129,7 +124,7 @@ class GeoJSONWriter:
             seq=seq,
         )
 
-        with open(outfile, "w") as f:
+        with open(outfile, "w", encoding="utf-8") as f:
             if seq:
                 for line in result:
                     f.write(
