@@ -1,9 +1,11 @@
 """Resolve a CKAN resource and download it independently of installation state."""
 
+import hashlib
 import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
+from zipfile import BadZipFile, ZipFile
 
 import requests
 from rich.progress import wrap_file
@@ -11,7 +13,7 @@ from rich.progress import wrap_file
 API_URL = "https://www.geospatial.jp/ckan/api/3"
 
 
-def resource_url(resource_id: str) -> str:
+def _metadata(resource_id: str) -> dict:
     with requests.get(
         f"{API_URL}/action/resource_show", params={"id": resource_id}, timeout=30
     ) as response:
@@ -19,7 +21,30 @@ def resource_url(resource_id: str) -> str:
         if not data["success"]:
             raise RuntimeError("Failed to download")
         response.raise_for_status()
-        return data["result"]["url"]
+        return data["result"]
+
+
+def resource_url(resource_id: str) -> str:
+    return _metadata(resource_id)["url"]
+
+
+def _verify_download(path, metadata):
+    size = path.stat().st_size
+    if not size or (metadata.get("size") and size != int(metadata["size"])):
+        raise OSError("Download size mismatch")
+    digest = (metadata.get("hash") or "").lower().split(":")[-1]
+    algorithm = {32: "md5", 40: "sha1", 64: "sha256", 128: "sha512"}.get(len(digest))
+    if algorithm:
+        with path.open("rb") as payload:
+            if hashlib.file_digest(payload, algorithm).hexdigest() != digest:
+                raise OSError("Download checksum mismatch")
+    if path.suffix.lower() == ".zip":
+        try:
+            with ZipFile(path) as archive:
+                if not archive.namelist() or archive.testzip() is not None:
+                    raise OSError("Failed ZIP integrity check")
+        except BadZipFile as exc:
+            raise OSError("Invalid ZIP archive") from exc
 
 
 def _display_path(path: Path) -> Path:
@@ -30,7 +55,8 @@ def _display_path(path: Path) -> Path:
 
 
 def download_resource(resource_id, dest="/tmp"):
-    file_url = resource_url(resource_id)
+    metadata = _metadata(resource_id)
+    file_url = metadata["url"]
     name = Path(urlparse(file_url).path).name
     if name in {"", ".."}:
         raise ValueError("Missing resource filename")
@@ -52,5 +78,6 @@ def download_resource(resource_id, dest="/tmp"):
                 shutil.copyfileobj(raw, output)
                 if total >= 0 and output.tell() != total:
                     raise OSError("Incomplete download")
+            _verify_download(temporary, metadata)
             temporary.replace(destination)
     return str(destination)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from plateaukit.config import Config, _get_data_items, _sort_dataset_entry
 from plateaukit.download import downloader
-from plateaukit.download.catalog import require_dataset
+from plateaukit.download.catalog import catalog_status, require_dataset
 
 
 def is_dataset_installed(dataset_id, format):
@@ -16,6 +16,19 @@ def is_dataset_installed(dataset_id, format):
 
 def list_installed_datasets():
     return list(Config().datasets)
+
+
+def dataset_status(dataset_id: str, *, options=None):
+    """Compare a local dataset with the bundled catalog and prebuild metadata."""
+    from plateaukit.prebuild._provenance import prebuild_status
+
+    record = Config().datasets.get(dataset_id)
+    if not record:
+        raise RuntimeError(f"Dataset '{dataset_id}' not found")
+    return {
+        **catalog_status(dataset_id, record),
+        "prebuild": prebuild_status(record, options=options),
+    }
 
 
 def _check_installation(entry, city, format, force):
@@ -60,9 +73,13 @@ def install_dataset(
     entry = config.datasets.get(dataset_id, {})
     _check_installation(entry, city, format, force)
     path = _acquire(city, format, local, config.data_dir)
-    config.datasets[dataset_id] = _sort_dataset_entry(
-        {**entry, "_spec": city["spec"], format: path}
-    )
+    updated = {**entry, "_spec": city["spec"], format: path}
+    if format == "citygml":
+        if local:
+            updated.pop("_resource_id", None)
+        else:
+            updated["_resource_id"] = city["citygml"]
+    config.datasets[dataset_id] = _sort_dataset_entry(updated)
     config.save()
 
 
@@ -108,6 +125,11 @@ def uninstall_dataset(
 
     for format in formats:
         entry.pop(format, None)
+        if format == "citygml":
+            entry.pop("_resource_id", None)
+        entry.get("_prebuild", {}).pop(format, None)
+    if not entry.get("_prebuild"):
+        entry.pop("_prebuild", None)
     if not _get_data_items(entry):
         del config.datasets[dataset_id]
     config.save()

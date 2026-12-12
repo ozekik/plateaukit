@@ -83,12 +83,12 @@ def test_remote_install(registry, monkeypatch):
 
 @pytest.mark.parametrize("length", [3, 10])
 def test_atomic_download(tmp_path, monkeypatch, length):
-    dest = tmp_path / "file.zip"
+    dest = tmp_path / "file.bin"
     dest.write_bytes(b"old")
     metadata = MagicMock()
     metadata.json.return_value = {
         "success": True,
-        "result": {"url": "https://example.org/file.zip?query"},
+        "result": {"url": "https://example.org/file.bin?query"},
     }
     response = MagicMock(headers={"Content-Length": str(length)}, raw=BytesIO(b"new"))
     for obj in metadata, response:

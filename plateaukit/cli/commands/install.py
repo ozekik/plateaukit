@@ -42,7 +42,10 @@ def list_available_datasets(is_all=False):
     default=False,
     help="Show all versions of datasets including old ones.",
 )
-def list_cmd(local, all):
+@click.option(
+    "--updates", is_flag=True, help="Show catalog changes and stale prebuilds."
+)
+def list_cmd(local, all, updates=False):
     """List available and installed PLATEAU datasets.
 
     利用可能およびインストール済みのデータセットを表示します。
@@ -50,6 +53,30 @@ def list_cmd(local, all):
     from plateaukit.download.catalog import find_dataset
 
     config = Config()
+
+    if updates:
+        from plateaukit.download.catalog import catalog_status
+        from plateaukit.prebuild._provenance import prebuild_status
+
+        table = PrettyTable(["id", "latest", "changes", "stale"])
+        for dataset_id, record in config.datasets.items():
+            status = catalog_status(dataset_id, record)
+            stale = [
+                name
+                for name, state in prebuild_status(record).items()
+                if state == "stale"
+            ]
+            if status["changes"] or stale or status["catalog"] == "unlisted":
+                table.add_row(
+                    [
+                        dataset_id,
+                        status["latest"] or "-",
+                        ", ".join(status["changes"]) or status["catalog"],
+                        ", ".join(stale) or "-",
+                    ]
+                )
+        print(table)
+        return
 
     if local:
         table = PrettyTable()
@@ -118,11 +145,11 @@ def install_cmd(
     if dataset_id:
         try:
             install_dataset(dataset_id, format=format, local=local, force=force)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - map installer failures to CLI usage errors
             raise click.UsageError(str(e))
 
     if run_prebuild and not download_only:
-        prebuild(dataset_id, simple_output=False if is_verbose else True)
+        prebuild(dataset_id, simple_output=not is_verbose)
 
 
 @click.command("uninstall")
@@ -139,16 +166,18 @@ def install_cmd(
     multiple=True,
 )
 @click.option("--keep-files", is_flag=True, default=False)
-@click.option("-y", "--yes", "yes_all", is_flag=True, default=False, help="Skip confirmation.")
+@click.option(
+    "-y", "--yes", "yes_all", is_flag=True, default=False, help="Skip confirmation."
+)
 def uninstall_cmd(dataset_id, formats: list[str], keep_files, yes_all):
     """Uninstall PLATEAU datasets.
 
     PLATEAU データセットをアンインストールします。
     """
     if not dataset_id:
-        raise Exception("Missing argument")
+        raise click.UsageError("Missing argument")
 
-    available_formats = ["citygml", "3dtiles", "gpkg", "parquet", "cityobjects"]
+    available_formats = ["citygml", "3dtiles", "gpkg", "parquet", "cityobjects", "dem"]
 
     config = Config()
 

@@ -18,7 +18,6 @@ def _prebuild_dem(
         outfile_geojsonl,
         seq=True,
         split=split,
-        target_reduction=0.9,
         progress_messages={"description": "Generating GeoJSONSeq files: dem"},
     )
 

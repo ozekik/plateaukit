@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import click
 
-from plateaukit.prebuild import prebuild
+from plateaukit.constants import EXPORT_TYPES
 from plateaukit.logger import set_log_level
+from plateaukit.prebuild import prebuild
 
 
 @click.command("prebuild")
@@ -22,7 +23,7 @@ from plateaukit.logger import set_log_level
     "-t",
     "types",
     type=click.Choice(
-        ["bldg", "brid", "tran", "dem"],
+        EXPORT_TYPES,
         case_sensitive=True,
     ),
     default=["bldg"],
@@ -46,5 +47,5 @@ def prebuild_cmd(dataset_id: str, format, types: list[str], split: int, verbose:
         format=format,
         types=types,
         split=split,
-        simple_output=False if verbose else True,
+        simple_output=not verbose,
     )

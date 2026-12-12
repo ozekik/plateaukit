@@ -5,14 +5,16 @@ from typing import Literal
 from rich import get_console
 
 from plateaukit.config import Config
+from plateaukit.constants import EXPORT_TYPES
 from plateaukit.core.dataset import load_dataset
 from plateaukit.logger import logger
 
 from ._cityobjectsdb import _prebuild_cityobjects_db
 from ._dem import _prebuild_dem
+from ._provenance import provenance, register_products
 from ._storage import write_layer
 
-_supported_types = {"bldg", "brid", "tran", "dem"}
+_supported_types = frozenset(EXPORT_TYPES)
 
 
 def _generate_layers(dataset_id, layers, directory, split):
@@ -51,7 +53,7 @@ def prebuild(
     split: int = 10,
     simple_output=False,
     format: Literal["gpkg", "parquet"] = "parquet",
-    types=["bldg"],
+    types=["bldg"],  # noqa: B006 - preserve public default without mutating it
     prebuild_cityobjects: bool = True,
 ) -> None:
     """Prebuild a PLATEAU dataset for PlateauKit."""
@@ -66,7 +68,7 @@ def prebuild(
     console = get_console()
 
     if not dataset_id:
-        raise Exception("Missing argument: dataset_id")
+        raise ValueError("Missing argument: dataset_id")
 
     unsupported = set(types) - _supported_types
     if unsupported:
@@ -77,6 +79,14 @@ def prebuild(
         raise NotImplementedError("GeoPackage mode supports `bldg` type only.")
 
     config = Config()
+    record = config.datasets[dataset_id]
+    source = provenance(record)
+    options = {
+        "types": list(types),
+        "split": split,
+        "format": format,
+        "prebuild_cityobjects": prebuild_cityobjects,
+    }
     data_dir = Path(config.data_dir)
     layers = [name for name in types if name != "dem"]
     outputs = {}
@@ -101,6 +111,6 @@ def prebuild(
             outputs[format] = _persist_layers(
                 dataset_id, layers, directory, data_dir, format
             )
-            config.datasets[dataset_id].update(outputs)
+            register_products(record, outputs, source, options)
             config.save()
         console.print(f"Writing {display_name}... [green]Done")
