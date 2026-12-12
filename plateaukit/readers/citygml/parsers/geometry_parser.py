@@ -1,9 +1,9 @@
 import pyproj
 from lxml import etree
 
-from plateaukit import utils
 from plateaukit.readers.citygml.constants import default_nsmap
 from plateaukit.readers.citygml.ir_models import IRGeometry, Point, Surface
+from plateaukit.readers.citygml.parsers.namespaces import IUR, WATER
 
 MAPLIBRE_SCALE_FACTOR = 10000000
 MERCATOR_HALF_WORLD_LENGTH = 20037508.342789243906736373901367187500
@@ -12,15 +12,20 @@ MERCATOR_HALF_WORLD_LENGTH = 20037508.342789243906736373901367187500
 Vector3 = Point
 
 # Property order is significant for downstream LOD selection and exports.
+SURFACE_PROPERTIES = tuple(f"lod{n}MultiSurface" for n in range(5))
 GEOMETRY_PROPERTIES = {
     default_nsmap["bldg"]: (
         "lod0RoofEdge",
         "lod0FootPrint",
         "lod1Solid",
-        "lod2MultiSurface",
+        "lod2Solid",
+        "lod3Solid",
+        *SURFACE_PROPERTIES,
     ),
-    default_nsmap["tran"]: ("lod1MultiSurface",),
-    default_nsmap["brid"]: ("lod1Solid", "lod2MultiSurface"),
+    default_nsmap["tran"]: SURFACE_PROPERTIES,
+    default_nsmap["brid"]: ("lod1Solid", "lod2Solid", "lod3Solid", *SURFACE_PROPERTIES),
+    default_nsmap["luse"]: SURFACE_PROPERTIES,
+    WATER: SURFACE_PROPERTIES,
 }
 
 
@@ -79,35 +84,36 @@ class GeometryParser:
     def extract_chunked_poslists(
         self, root: etree._Element, type="surfaceMember"
     ) -> list[Surface]:
-        polygon = (
-            "gml:Triangle" if type == "Triangle" else "gml:surfaceMember/gml:Polygon"
+        path = (
+            ".//gml:Triangle"
+            if type == "Triangle"
+            else ".//gml:surfaceMember/gml:Polygon"
         )
-        path = f".//{polygon}/gml:exterior/gml:LinearRing/gml:posList"
-
         parsed = []
-
-        for result in root.iterfind(path, default_nsmap):
-            # TODO: Handle cases where result.text is None
-            text = result.text.strip()
-            poslist = map(float, text.split(" "))
-
-            chunked = list(utils.chunker(poslist, 3))
-
-            if self.maplibre and self.transformer:
-                chunked = list(self.transformer.itransform(chunked))
-                chunked = self._adjust_mercator_to_maplibre(chunked)
-            elif self.transformer:
-                chunked = list(self.transformer.itransform(chunked))
-
-            surface = [chunked]
-            parsed.append(surface)
-
+        for polygon in root.iterfind(path, default_nsmap):
+            surface = []
+            for role in ("exterior", "interior"):
+                ring_path = f"gml:{role}/gml:LinearRing/gml:posList"
+                for result in polygon.iterfind(ring_path, default_nsmap):
+                    if not result.text:
+                        continue
+                    values = map(float, result.text.split())
+                    ring = list(zip(values, values, values, strict=True))
+                    if self.transformer and ring:
+                        ring = list(self.transformer.itransform(ring))
+                        if self.maplibre:
+                            ring = self._adjust_mercator_to_maplibre(ring)
+                    if ring:
+                        surface.append(ring)
+                if not surface:
+                    break
+            if surface:
+                parsed.append(surface)
         return parsed
 
     def _geometry(self, element: etree._Element, prop: str) -> IRGeometry:
         if prop == "tin":
-            triangles = self.extract_chunked_poslists(element, type="Triangle")
-            boundaries = [[ring[:3] for ring in surface] for surface in triangles]
+            boundaries = self.extract_chunked_poslists(element, type="Triangle")
             kind, lod = "CompositeSurface", "1"
         else:
             surfaces = self.extract_chunked_poslists(element)
@@ -127,16 +133,27 @@ class GeometryParser:
     def parse(self, root: etree._Element) -> list[IRGeometry]:
         ns = etree.QName(root).namespace
         geometries = []
-        for prop in GEOMETRY_PROPERTIES.get(ns, ()):
+        properties = GEOMETRY_PROPERTIES.get(ns, ())
+        if ns and ns.startswith(IUR + "urf/"):
+            properties = SURFACE_PROPERTIES
+        for prop in properties:
             element = root.find(f"{{{ns}}}{prop}")
             if element is not None:
-                geometries.append(self._geometry(element, prop))
+                geometry = self._geometry(element, prop)
+                # A solid can be a set of xlinks to boundedBy surfaces.
+                if geometry.boundaries and geometry.boundaries[0]:
+                    geometries.append(geometry)
 
         if ns in (default_nsmap["bldg"], default_nsmap["brid"]):
             for bound in root.iterfind(f"{{{ns}}}boundedBy"):
-                element = bound.find(f".//{{{ns}}}lod2MultiSurface")
-                if element is not None:
-                    geometries.append(self._geometry(element, "lod2MultiSurface"))
+                for prop in (
+                    "lod2MultiSurface",
+                    "lod3MultiSurface",
+                    "lod4MultiSurface",
+                ):
+                    element = bound.find(f".//{{{ns}}}{prop}")
+                    if element is not None:
+                        geometries.append(self._geometry(element, prop))
         if ns == default_nsmap["dem"]:
             path = "dem:reliefComponent/dem:TINRelief/dem:tin"
             for element in root.iterfind(path, default_nsmap):

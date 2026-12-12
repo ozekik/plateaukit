@@ -38,7 +38,9 @@ class PLATEAUCityGMLParser(CityGMLParser):
             srs_name = envelope.get("srsName")
             if not srs_name:
                 break
-            match = re.match(r"http://www.opengis.net/def/crs/EPSG/0/(\d+)", srs_name)
+            match = re.match(
+                r"https?://www\.opengis\.net/def/crs/EPSG/0/(\d+)", srs_name
+            )
             if not match:
                 raise ValueError("Failed to parse EPSG code")
             infile.seek(0)
@@ -48,7 +50,7 @@ class PLATEAUCityGMLParser(CityGMLParser):
     def _get_nsmap(self, infile: BinaryIO) -> dict[str, str]:
         _, root = next(etree.iterparse(infile, events=("start",)))
         infile.seek(0)
-        return {**default_nsmap, **root.nsmap}
+        return root.nsmap
 
     def _object_parser(self, infile: BinaryIO) -> PLATEAUCityObjectParser:
         transformer = pyproj.Transformer.from_crs(

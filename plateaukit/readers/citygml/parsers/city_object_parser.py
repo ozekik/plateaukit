@@ -5,6 +5,7 @@ from plateaukit.readers.citygml.constants import default_nsmap
 from plateaukit.readers.citygml.extractors import city_object_extractors as extractors
 from plateaukit.readers.citygml.ir_models import Building, IRCityObject
 from plateaukit.readers.citygml.parsers.geometry_parser import GeometryParser
+from plateaukit.readers.citygml.parsers.namespaces import WATER, namespaces
 from plateaukit.readers.citygml.parsers.xml_models.city_object import CityObjectXML
 
 # CityGML element name -> CityJSON object type and intermediate model.
@@ -12,6 +13,11 @@ OBJECT_TYPES = {
     f"{{{default_nsmap['bldg']}}}Building": ("Building", Building),
     f"{{{default_nsmap['tran']}}}Road": ("Road", IRCityObject),
     f"{{{default_nsmap['brid']}}}Bridge": ("Bridge", IRCityObject),
+    f"{{{default_nsmap['luse']}}}LandUse": ("LandUse", IRCityObject),
+    f"{{{WATER}}}WaterBody": ("WaterBody", IRCityObject),
+    f"{{{default_nsmap['tran']}}}Railway": ("Railway", IRCityObject),
+    f"{{{default_nsmap['tran']}}}Track": ("GenericCityObject", IRCityObject),
+    f"{{{default_nsmap['tran']}}}Square": ("TransportSquare", IRCityObject),
     f"{{{default_nsmap['dem']}}}ReliefFeature": ("TINRelief", IRCityObject),
 }
 
@@ -27,7 +33,7 @@ class CityObjectParser:
         codelist_map: dict | None = None,
     ):
         self.transformer = transformer
-        self.nsmap = nsmap
+        self.nsmap = namespaces(nsmap)
         self.codelist_map = codelist_map or {}
         self.geometry_parser = GeometryParser(transformer=transformer)
 
@@ -37,6 +43,8 @@ class PLATEAUCityObjectParser(CityObjectParser):
 
     def parse(self, element: etree._Element) -> IRCityObject:
         definition = OBJECT_TYPES.get(element.tag)
+        if etree.QName(element).namespace == self.nsmap["urf"]:
+            definition = ("GenericCityObject", IRCityObject)
         if definition is None:
             raise NotImplementedError(f"Unknown object type: {element.tag}")
 
@@ -48,6 +56,21 @@ class PLATEAUCityObjectParser(CityObjectParser):
             attributes = extractors.building_attributes(xml)
         elif kind == "Bridge":
             attributes = {"_gml_id": object_id}
+
+        elif kind in {
+            "LandUse",
+            "WaterBody",
+            "GenericCityObject",
+            "Railway",
+            "TransportSquare",
+        }:
+            attributes = extractors.feature_attributes(xml)
+            if kind == "GenericCityObject":
+                attributes["object_type"] = etree.QName(element).localname
+
+        clouds = extractors.point_clouds(xml)
+        if clouds:
+            attributes["point_clouds"] = clouds
 
         return model(
             type=kind,

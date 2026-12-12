@@ -116,7 +116,7 @@ def test_tin_relief():
     assert obj.type == "TINRelief"
     (geom,) = obj.geometry
     assert geom.type == "CompositeSurface"
-    assert geom.boundaries == [[[(1, 2, 3), (4, 5, 6), (7, 8, 9)]]]
+    assert geom.boundaries == [[[(1, 2, 3), (4, 5, 6), (7, 8, 9), (1, 2, 3)]]]
 
 
 def test_eager_parse_includes_first_member_and_skips_unknown_members():
