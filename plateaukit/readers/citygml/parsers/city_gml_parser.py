@@ -85,7 +85,9 @@ class PLATEAUCityGMLParser(CityGMLParser):
                     warnings.warn(str(exc), stacklevel=2)
                     continue
                 finally:
-                    # Release malformed and filtered members as well as successful ones.
+                    # Keeping a descendant alive during clear() forces lxml to
+                    # detach its entire subtree, especially costly on large TINs.
+                    element = None
                     member.clear()
                     while member.getprevious() is not None:
                         del member.getparent()[0]

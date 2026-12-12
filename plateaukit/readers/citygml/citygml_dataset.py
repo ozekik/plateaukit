@@ -1,16 +1,18 @@
 import posixpath
 import re
 import zipfile
+from functools import cached_property
 from os import PathLike
 from pathlib import Path, PurePosixPath
 
-from .source import archive_codelists, filesystem, local_codelists
 from bidict import bidict
 from lxml import etree
 
 from plateaukit.config import Config
 from plateaukit.readers.citygml import constants
 from plateaukit.readers.citygml.parsers import CodelistParser
+
+from .source import archive_codelists, filesystem, local_codelists
 
 
 class CityGMLDataset:
@@ -73,8 +75,8 @@ class CityGMLDataset:
             raise RuntimeError(f"Missing udx directory: {udx_type}")
 
         if self.file_path.is_dir():
-            return sorted(str(p) for p in Path(udx_dirs[udx_type]).glob("*.gml"))
-        pat = re.compile(rf".*udx\/{udx_type}\/[^\/]*\.gml$")
+            return sorted(str(p) for p in Path(udx_dirs[udx_type]).rglob("*.gml"))
+        pat = re.compile(rf".*udx\/{udx_type}\/.*\.gml$")
         with zipfile.ZipFile(self.file_path) as f:
             namelist = f.namelist()
             files = list(filter(lambda x: pat.match(x), namelist))
@@ -88,13 +90,13 @@ class CityGMLDataset:
 
         files = self._list_udx_files(udx_type)
 
-        codelists = self.codelists()
+        codelists = self._dictionaries
 
         archive = None if self.file_path.is_dir() else self.file_path
         zip_fs = filesystem(archive)
 
         try:
-            props = []
+            props = set()
 
             for file in files:
                 # TODO: Possibly should be PurePosixPath when in zip
@@ -108,75 +110,20 @@ class CityGMLDataset:
                     infile_nsmap = bidict(root.nsmap)
 
                     tag = f"{{{infile_nsmap['core']}}}cityObjectMember"
-                    itertree = etree.iterparse(f, events=("end",), tag=tag)
-                    for _ev, co_root in itertree:
-                        it = co_root.iterchildren()
-                        city_obj = next(it)
-
-                        for el in city_obj:
-                            _qname = etree.QName(el)
-                            ns = _qname.namespace
-                            localname = _qname.localname
-                            ns_prefix = infile_nsmap.inverse.get(ns, None)
-                            if ns_prefix:
-                                qname = f"{ns_prefix}:{localname}"
-                            else:
-                                qname = _qname.text
-
-                            prop = {
-                                "tag": qname,
-                            }
-
-                            if (
-                                "gen" in infile_nsmap
-                                and el.tag
-                                == f"{{{infile_nsmap['gen']}}}stringAttribute"
-                            ):
-                                name = el.attrib["name"]
-                                prop["name"] = name
-
-                            elif (
-                                "uro" in infile_nsmap
-                                and el.tag
-                                == f"{{{infile_nsmap['uro']}}}keyValuePairAttribute"
-                            ):
-                                for child in el.iterfind(
-                                    "./uro:KeyValuePairAttribute", infile_nsmap
-                                ):
-                                    # print("child", child)
-                                    el_key = child.find("./uro:key", infile_nsmap)
-                                    key = el_key.text
-                                    codelist_path = el_key.attrib.get("codeSpace", None)
-                                    if codelist_path:
-                                        path = posixpath.normpath(
-                                            posixpath.join(
-                                                base_path.as_posix(), codelist_path
-                                            )
-                                        )
-                                        label = codelists.get(path, {}).get(key)
-                                        if label:
-                                            prop["name"] = label
-
-                            if "name" not in prop:
-                                if qname in constants.tag_display_names:
-                                    prop["name"] = constants.tag_display_names[
-                                        qname
-                                    ].get("ja", None)
-                                else:
-                                    prop["name"] = localname
-
-                            if prop not in props:
-                                props.append(prop)
-                                yield prop
-                                # logger.debug(f"{prop}")
-
-                        # co_root.clear()  # NOTE: Bad performance impact
-                        co_root.clear()  # NOTE: Unnecessary?
+                    for _, co_root in etree.iterparse(f, events=("end",), tag=tag):
+                        # Drop references to child nodes before releasing large XML trees.
+                        yield from _attributes(
+                            co_root, infile_nsmap, base_path, codelists, props
+                        )
+                        co_root.clear()
+                        while co_root.getprevious() is not None:
+                            del co_root.getparent()[0]
         finally:
             if archive:
                 zip_fs.close()
 
-    def codelists(self):
+    @cached_property
+    def _dictionaries(self):
         """Load all dataset dictionaries keyed by normalized paths."""
         archive = None if self.file_path.is_dir() else self.file_path
         if archive:
@@ -196,3 +143,60 @@ class CityGMLDataset:
             if archive:
                 fs.close()
         return result
+
+    def codelists(self):
+        return {name: codes.copy() for name, codes in self._dictionaries.items()}
+
+
+def _attributes(co_root, infile_nsmap, base_path, codelists, props):
+    city_obj = next(co_root.iterchildren(tag=etree.Element), None)
+    if city_obj is None:
+        return
+
+    for el in city_obj.iterchildren(tag=etree.Element):
+        _qname = etree.QName(el)
+        ns = _qname.namespace
+        localname = _qname.localname
+        ns_prefix = infile_nsmap.inverse.get(ns, None)
+        if ns_prefix:
+            qname = f"{ns_prefix}:{localname}"
+        else:
+            qname = _qname.text
+
+        prop = {
+            "tag": qname,
+        }
+
+        if (
+            "gen" in infile_nsmap
+            and el.tag == f"{{{infile_nsmap['gen']}}}stringAttribute"
+        ):
+            name = el.attrib["name"]
+            prop["name"] = name
+
+        elif (
+            "uro" in infile_nsmap
+            and el.tag == f"{{{infile_nsmap['uro']}}}keyValuePairAttribute"
+        ):
+            for child in el.iterfind("./uro:KeyValuePairAttribute", infile_nsmap):
+                el_key = child.find("./uro:key", infile_nsmap)
+                key = el_key.text
+                codelist_path = el_key.attrib.get("codeSpace", None)
+                if codelist_path:
+                    path = posixpath.normpath(
+                        posixpath.join(base_path.as_posix(), codelist_path)
+                    )
+                    label = codelists.get(path, {}).get(key)
+                    if label:
+                        prop["name"] = label
+
+        if "name" not in prop:
+            if qname in constants.tag_display_names:
+                prop["name"] = constants.tag_display_names[qname].get("ja", None)
+            else:
+                prop["name"] = localname
+
+        identity = (qname, prop["name"])
+        if identity not in props:
+            props.add(identity)
+            yield prop
