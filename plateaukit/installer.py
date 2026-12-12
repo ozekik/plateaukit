@@ -2,25 +2,50 @@ from __future__ import annotations
 
 import os
 import sys
-from copy import deepcopy
 from os import PathLike
 from pathlib import Path
-from typing import Optional
 
 from plateaukit.config import Config, _get_data_items, _sort_dataset_entry
 from plateaukit.download import downloader
+from plateaukit.download.catalog import require_dataset
 
 
 def is_dataset_installed(dataset_id, format):
-    config = Config()
-    path = config.datasets.get(dataset_id, {}).get(format)
-    return True if path else False
-    # return path and Path(path).exists()
+    return bool(Config().datasets.get(dataset_id, {}).get(format))
 
 
 def list_installed_datasets():
-    config = Config()
-    return list(config.datasets.keys())
+    return list(Config().datasets)
+
+
+def _check_installation(entry, city, format, force):
+    dataset_id = city["dataset_id"]
+    if not force and entry.get(format):
+        raise RuntimeError(
+            f'ERROR: Dataset "{dataset_id}" ({format}) is already installed'
+        )
+
+    # Records created before _spec was introduced used v2.
+    if entry and (spec := entry.get("_spec", "2")) != city["spec"]:
+        raise RuntimeError(
+            f"Spec version mismatch: Installing v{city['spec']}, but v{spec} is already installed."
+            f" Uninstall `{dataset_id}` first and try again."
+        )
+
+
+def _acquire(city, format, local, data_dir):
+    if local:
+        path = Path(local).resolve()
+        if not path.exists():
+            raise RuntimeError("Local file not found")
+        return str(path)
+
+    resource = city.get(format)
+    if not resource:
+        raise RuntimeError(
+            f"Format '{format}' is not available for '{city['dataset_id']}'"
+        )
+    return downloader.download_resource(resource, dest=data_dir)
 
 
 def install_dataset(
@@ -30,118 +55,59 @@ def install_dataset(
     force: bool = False,
 ):
     """Download and install PLATEAU datasets."""
-
-    from plateaukit.download import city_list
-
-    if not dataset_id:
-        raise RuntimeError("Missing dataset_id")
-
-    city = next(filter(lambda x: x["dataset_id"] == dataset_id, city_list), None)
-
-    if not city:
-        raise RuntimeError("Invalid dataset name")
-
-    installed = is_dataset_installed(dataset_id, format)
-
-    # Abort if a dataset is already installed
-    if not force and installed:
-        raise RuntimeError(
-            f'ERROR: Dataset "{dataset_id}" ({format}) is already installed'
-        )
-
+    city = require_dataset(dataset_id)
     config = Config()
-
-    current_entry = config.datasets[dataset_id] or dict()
-    new_entry = deepcopy(current_entry)
-
-    # COMPAT: If dataset_id entry is not empty and missing _spec, set _spec to 2
-    if len(current_entry.keys()) > 0 and "_spec" not in current_entry:
-        current_entry["_spec"] = "2"
-
-    # If spec is mismatched, raise an error
-    if "_spec" in current_entry and current_entry["_spec"] != city["spec"]:
-        raise RuntimeError(
-            f"Spec version mismatch: Installing v{city['spec']}, but v{current_entry['_spec']} is already installed."
-            + f" Uninstall `{dataset_id}` first and try again."
-        )
-    else:
-        new_entry["_spec"] = city["spec"]
-
-    if local:
-        local = Path(local).resolve()
-
-        if not local.exists():
-            raise RuntimeError("Local file not found")
-
-        new_entry[format] = str(local)
-        config.datasets[dataset_id] = _sort_dataset_entry(new_entry)
-        config.save()
-
-        return
-    else:
-        # TODO: Check beforehand if specified format is available in city_list
-        resource_id = city.get(format, None)
-
-        if not resource_id:
-            raise RuntimeError(f"Format '{format}' is not available for '{dataset_id}'")
-
-        config = Config()
-        destfile_path = downloader.download_resource(resource_id, dest=config.data_dir)
-
-        new_entry[format] = destfile_path
-        config.datasets[dataset_id] = _sort_dataset_entry(new_entry)
-        config.save()
-
-        return
+    entry = config.datasets.get(dataset_id, {})
+    _check_installation(entry, city, format, force)
+    path = _acquire(city, format, local, config.data_dir)
+    config.datasets[dataset_id] = _sort_dataset_entry(
+        {**entry, "_spec": city["spec"], format: path}
+    )
+    config.save()
 
 
-def get_dataset_filepaths(dataset_id: str, formats: list[str]):
-    config = Config()
+def _filepaths(entry, formats):
     paths = []
     for format in formats:
         if format == "parquet":
-            record = config.datasets[dataset_id]["parquet"]
+            record = entry["parquet"]
             if isinstance(record, dict):
-                for path in config.datasets[dataset_id]["parquet"].values():
-                    paths.append(path)
+                paths.extend(record.values())
             elif isinstance(record, str):
                 paths.append(record)
             else:
                 raise RuntimeError("Invalid record for 'parquet'")
         else:
-            path = config.datasets[dataset_id].get(format)
+            path = entry.get(format)
             if not path:
                 raise RuntimeError(f"Missing files in record for '{format}'")
             paths.append(path)
-
     return paths
 
 
+def get_dataset_filepaths(dataset_id: str, formats: list[str]):
+    return _filepaths(Config().datasets[dataset_id], formats)
+
+
 def uninstall_dataset(
-    dataset_id: str, formats: Optional[list[str]] = None, keep_files: bool = False
+    dataset_id: str, formats: list[str] | None = None, keep_files: bool = False
 ):
     """Uninstall PLATEAU datasets."""
-
     config = Config()
-
     if dataset_id not in config.datasets:
         raise RuntimeError(f"Dataset '{dataset_id}' not found")
 
-    formats = formats or list(_get_data_items(config.datasets[dataset_id]).keys())
-
+    entry = config.datasets[dataset_id]
+    formats = formats or list(_get_data_items(entry))
     if not keep_files:
-        paths = get_dataset_filepaths(dataset_id, formats)
-        for path in paths:
+        for path in _filepaths(entry, formats):
             try:
                 os.remove(path)
-            except Exception as e:
+            except (OSError, ValueError, TypeError) as e:
                 print(e, file=sys.stderr)
 
     for format in formats:
-        if format in config.datasets[dataset_id]:
-            del config.datasets[dataset_id][format]
-
-    if len(_get_data_items(config.datasets[dataset_id]).items()) == 0:
+        entry.pop(format, None)
+    if not _get_data_items(entry):
         del config.datasets[dataset_id]
-
     config.save()
