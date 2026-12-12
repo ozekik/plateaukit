@@ -10,6 +10,7 @@ import pydeck
 from IPython.display import display
 
 import plateaukit.core as core
+from plateaukit.core.area._display import ipydeck_data
 
 
 class InteractiveDeck:
@@ -81,7 +82,7 @@ class InteractiveDeck:
     def _create_building_layer(self, df, opacity=1):
         layer = ipydeck.Layer(
             "GeoJsonLayer",
-            data=df,
+            data=ipydeck_data(df),
             filled=True,
             get_fill_color="@@=(properties.fill_color || properties.color || [255, 255, 255])",
             # get_fill_color=[255, 255, 255, 240],

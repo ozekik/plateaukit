@@ -202,3 +202,25 @@ def test_lean_import():
         ],
         check=True,
     )
+
+
+def test_ipydeck_array_properties(frame):
+    import numpy as np
+
+    from plateaukit.core.area import Area, GeoDataFrameLayer
+
+    frame["buildingId"] = ["a", "b"]
+    frame["color"] = [np.array([10, 20, 30]), None]
+    area = Area(GeoDataFrameLayer(frame))
+    widget = area.show(renderer="ipydeck")
+    interactive = widget.children[0]
+    for deck in (interactive, area.ipydeck()):
+        features = deck.layers[0].data["features"]
+        assert features[0]["properties"]["color"] == [10, 20, 30]
+        assert features[1]["properties"]["color"] is None
+
+    interactive.click = interactive.layers[0].data["features"][0]
+    selected = interactive.layers[0].data["features"][0]["properties"]
+    assert selected["fill_color"] == [255, 0, 0]
+    assert selected["color"] == [10, 20, 30]
+    assert isinstance(area.gdf.at[0, "color"], np.ndarray)

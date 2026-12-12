@@ -1,5 +1,6 @@
 """Notebook and browser integrations, imported only when selected."""
 
+import json
 import sys
 import tempfile
 
@@ -56,6 +57,18 @@ def pydeck(frame, opacity):
     )
 
 
+def ipydeck_data(frame):
+    """Convert NumPy properties to JSON values before ipydeck calls to_json()."""
+    import numpy as np
+
+    def encode(value):
+        if isinstance(value, (np.ndarray, np.generic)):
+            return value.tolist()
+        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+    return json.loads(frame.to_json(default=encode))
+
+
 def ipydeck(frame, opacity):
     import ipydeck as backend
 
@@ -71,7 +84,7 @@ def ipydeck(frame, opacity):
     )
     layer = _layer(
         backend,
-        frame,
+        ipydeck_data(frame),
         opacity,
         "@@=(properties.fill_color || properties.color || [255, 255, 255])",
         "@@=properties.measuredHeight",
