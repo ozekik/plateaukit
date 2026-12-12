@@ -110,26 +110,13 @@ class GeoJSONWriter:
         include_object_type: bool = True,
         seq=False,
     ):
-        import json
+        from plateaukit.exporters._json import write_json
 
-        if hasattr(document_or_readable, "read"):
-            document = document_or_readable.read()
-        else:
-            document = document_or_readable
-
-        result = self.transform(
-            document,
+        write_json(
+            document_or_readable,
+            outfile,
+            self.transform,
+            seq,
             altitude=altitude,
             include_object_type=include_object_type,
-            seq=seq,
         )
-
-        with open(outfile, "w", encoding="utf-8") as f:
-            if seq:
-                for line in result:
-                    f.write(
-                        json.dumps(line, separators=(",", ":"), ensure_ascii=False)
-                        + "\n"
-                    )
-            else:
-                f.write(json.dumps(result, separators=(",", ":"), ensure_ascii=False))

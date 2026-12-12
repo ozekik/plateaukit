@@ -2,13 +2,13 @@ import io
 import math
 import os.path
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from zipfile import ZipFile
 
 from plateaukit import utils
 from plateaukit.readers.citygml import PLATEAUCityGMLParser
 
-# from plateaukit.utils import dict_key_to_camel_case
 from .ir_models import IRDocument, IRMetadata
 from .source import DatasetSource, archive_codelists, filesystem
 
@@ -23,7 +23,6 @@ class Readable:
         self.kwargs = kwargs
 
     def read(self):
-        # TODO: Refactoring
         document = self.reader.read_files(self.files, *self.args, **self.kwargs)
 
         for transformer in self.transformers:
@@ -31,7 +30,29 @@ class Readable:
 
         return document
 
+    def iter_documents(self, batch_size=256):
+        """Read and transform a bounded batch, including metadata for empty inputs."""
+        objects = self.reader.iter_objects(self.files, *self.args, **self.kwargs)
+        first = True
+        while True:
+            batch = list(islice(objects, batch_size))
+            if not batch and not first:
+                break
+            document = IRDocument(
+                IRMetadata(self.kwargs.get("target_epsg", 4326)), batch
+            )
+            for transformer in self.transformers:
+                document = transformer.transform_document(document)
+            yield document
+            first = False
+            if len(batch) < batch_size:
+                break
+
     def split(self, split_n):
+        if split_n < 1:
+            raise ValueError("split must be positive")
+        if not self.files:
+            raise ValueError("No input files")
         group_size = math.ceil(len(self.files) / split_n)
 
         return [
@@ -54,10 +75,9 @@ class ConcurrentStatus:
     quit = None
 
 
-# TODO: Derive PLATEAUCityGMLReader or ZippedCityGMLReader
 class CityGMLReader:
-    def __init__(self, concurrent_status=ConcurrentStatus()):
-        self.concurrent_status = concurrent_status
+    def __init__(self, concurrent_status=None):
+        self.concurrent_status = concurrent_status or ConcurrentStatus()
 
     def _make_codelist_file_map(self, codelist_infiles, base_path, *, zip_fs=None):
         _open = zip_fs.open
@@ -75,8 +95,6 @@ class CityGMLReader:
         self,
         infiles,
         *,
-        # object_types,
-        # lod,
         codelist_infiles=None,
         zipfile=None,
         selection: list[str] | None = None,
@@ -102,8 +120,24 @@ class CityGMLReader:
         self,
         infiles,
         *,
-        # object_types,
-        # lod,
+        codelist_infiles=None,
+        zipfile=None,
+        target_epsg=4326,  # NOTE: Default to WGS84
+        selection: list[str] | None = None,
+    ):
+        objects = self.iter_objects(
+            infiles,
+            codelist_infiles=codelist_infiles,
+            zipfile=zipfile,
+            target_epsg=target_epsg,
+            selection=selection,
+        )
+        return IRDocument(IRMetadata(target_epsg), list(objects))
+
+    def iter_objects(
+        self,
+        infiles,
+        *,
         codelist_infiles=None,
         zipfile=None,
         target_epsg=4326,  # NOTE: Default to WGS84
@@ -118,10 +152,8 @@ class CityGMLReader:
 
         zip_fs = filesystem(zipfile)
         try:
-            # Load codelists
             codelist_file_map = {}
             if infiles:
-                # TODO: Possibly should be PurePosixPath when in zip
                 base_path = Path(infiles[0]).parent  # TODO: Fix this
                 codelist_file_map = self._make_codelist_file_map(
                     codelist_infiles, base_path, zip_fs=zip_fs
@@ -133,26 +165,18 @@ class CityGMLReader:
 
             _open = zip_fs.open
 
-            city_objects = []
-            for i, infile in enumerate(infiles):
+            for infile in infiles:
                 with _open(infile, "rb") as f:
                     co_iter = parser.iterparse(f, selection=selection)
 
                     for city_obj in co_iter:
-                        # if object_types is not None and city_obj.type not in object_types:
-                        #     continue
                         if (
                             self.concurrent_status.quit
                             and self.concurrent_status.quit.is_set()
                         ):
-                            exit()
+                            raise SystemExit
 
-                        city_objects.append(city_obj)
+                        yield city_obj
         finally:
             if zipfile:
                 zip_fs.close()
-
-        return IRDocument(
-            metadata=IRMetadata(epsg=target_epsg),  # TODO: Fix
-            city_objects=city_objects,
-        )
