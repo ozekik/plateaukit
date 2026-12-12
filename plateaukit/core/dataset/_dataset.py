@@ -3,6 +3,7 @@ from typing import Literal, Sequence
 
 import geopandas as gpd
 
+from plateaukit.config import Config
 from plateaukit.core.dataset._area import (
     area_from_address,
     area_from_bbox,
@@ -12,16 +13,9 @@ from plateaukit.core.dataset._area import (
     area_from_postcode,
     get_area,
 )
+from plateaukit.core.dataset._storage import read_layers
 from plateaukit.core.dataset._to_cityjson import to_cityjson
 from plateaukit.core.dataset._to_geojson import dem_to_geojson, to_geojson
-
-try:
-    from pyogrio import read_dataframe
-except ImportError:
-    read_dataframe = None
-
-from plateaukit.config import Config
-from plateaukit.logger import logger
 
 
 class Dataset:
@@ -36,7 +30,6 @@ class Dataset:
     dataset_id: str
     gdf: gpd.GeoDataFrame | None
     object_types: list[str] | None
-    _gdf_cache: dict[str, gpd.GeoDataFrame] | None
 
     def __init__(self, dataset_id: str, *, object_types: list[str] | None = None):
         """Initialize a dataset.
@@ -50,11 +43,9 @@ class Dataset:
         self.gdf = None
         self.object_types = object_types
 
-        self._gdf_cache = None
-
-        # config = Config()
-        # gpkg_path = config.data[dataset_id].get("gpkg")
-        # self.gdf = read_dataframe(gpkg_path)
+        self._gdf_cache: dict[
+            tuple[str, tuple[str, ...]], dict[str, gpd.GeoDataFrame]
+        ] = {}
 
     def __repr__(self):
         return f"Dataset({self.dataset_id})"
@@ -62,64 +53,12 @@ class Dataset:
     def load_gdf(self, format: Literal["parquet", "gpkg"] = "parquet"):
         """Load the GeoDataFrame from the prebuilt dataset."""
 
-        if self._gdf_cache is not None:
-            return self._gdf_cache
-
-        self._gdf_cache = {}
-
-        # NOTE: Fallback to GeoPackage
-        def load_gdf_gpkg():
-            if self._gdf_cache is None:
-                self._gdf_cache = {}
-
-            gpkg_path = config.datasets[self.dataset_id].get("gpkg")
-
-            if gpkg_path:
-                if not read_dataframe:
-                    raise ImportError(
-                        "Package `pyogrio` is required. Please install it using `pip install pyogrio`."
-                    ) from None
-                self._gdf_cache["bldg"] = read_dataframe(gpkg_path)  # TODO: Fix typing
-            else:
-                raise RuntimeError(
-                    "Missing a prebuilt dataset; Please run `plateaukit prebuild <dataset_id>` first"
-                )
-
-            return self._gdf_cache
-
-        config = Config()
-
-        if format == "parquet":
-            logger.debug("Loading Parquet file...")
-            parquet_path_or_pathmap = config.datasets[self.dataset_id].get("parquet")
-
-            if isinstance(
-                parquet_path_or_pathmap, str
-            ):  # NOTE For backward compatibility
-                parquet_pathmap = {
-                    "bldg": parquet_path_or_pathmap,
-                }
-            else:
-                parquet_pathmap = parquet_path_or_pathmap
-
-            if parquet_pathmap is not None:
-                # parquet_path = parquet_paths[0]  # TODO: Fix this
-                for k, parquet_path in parquet_pathmap.items():
-                    if self.object_types and k not in self.object_types:
-                        continue
-
-                    self._gdf_cache[k] = gpd.read_parquet(parquet_path)
-
-                # print(self._gdf_cache)
-                return self._gdf_cache
-            else:
-                return load_gdf_gpkg()
-
-        elif format == "gpkg":
-            return load_gdf_gpkg()
-
-        else:
-            raise ValueError("Invalid format")
+        key = format, tuple(self.object_types or ())
+        if key not in self._gdf_cache:
+            self._gdf_cache[key] = read_layers(
+                Config().datasets[self.dataset_id], format, self.object_types
+            )
+        return self._gdf_cache[key]
 
     def get_area(self):
         """Get the entire area of the dataset."""
@@ -184,9 +123,6 @@ class Dataset:
         """
 
         return area_from_landmark(self, landmark, min_size=min_size)
-
-    # def search_area(self, keyword: str):
-    #     print(keyword)
 
     def to_geojson(
         self,

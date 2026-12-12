@@ -1,13 +1,7 @@
 from textwrap import dedent
 from typing import Literal
 
-from plateaukit.core.widgets.interactive_deck import InteractiveDeck
-
-
-def _is_colab():
-    import sys
-
-    return "google.colab.output" in sys.modules
+from ._display import is_colab
 
 
 def set_llm(self, llm):
@@ -59,9 +53,9 @@ def chat(
         - longitude: The latitude of the building
         - latitude: The longitude of the building
         The following is a list of buildings whose names exist in this dataframe:
-        {df['name'].unique()}
+        {df["name"].unique()}
         The following is a list of the usage types of buildings that exist in this data frame:
-        {df['usage'].unique()}
+        {df["usage"].unique()}
         Again, please output Python code in response to the user's instructions. Do not output anything else.
         Do not use any knowledge about the coordinates other than the dataframe.
         Only the standard Python libraries, pandas, and geopandas can be used as libraries.
@@ -77,11 +71,13 @@ def chat(
     response = chain.invoke(message)
 
     if isinstance(response, gpd.GeoDataFrame) and output_format == "map":
+        from plateaukit.core.widgets.interactive_deck import InteractiveDeck
+
         deck = InteractiveDeck(response)
 
         self.selection = deck.selection
 
-        if _is_colab():
+        if is_colab():
             return deck.deck
         else:
             return deck.widget

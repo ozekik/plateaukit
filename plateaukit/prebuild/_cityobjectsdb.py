@@ -1,10 +1,20 @@
-import glob
 import json
 from pathlib import Path
 
 import pandas as pd
 
 from plateaukit.core.dataset import load_dataset
+
+
+def _cityobjects(directory: Path, layers):
+    for layer in layers:
+        for path in directory.glob(f"*.{layer}.city.*jsonl"):
+            with path.open(encoding="utf-8") as source:
+                next(source, None)  # CityJSONSeq header
+                for line in source:
+                    cityjson = line.strip()
+                    for object_id in json.loads(cityjson)["CityObjects"]:
+                        yield object_id, cityjson
 
 
 def _prebuild_cityobjects_db(
@@ -15,54 +25,17 @@ def _prebuild_cityobjects_db(
     split: int = 10,
 ):
     dataset = load_dataset(dataset_id)
-
-    for type in types:
-        outfile_cityjsonl = Path(tmpdir, f"{dataset_id}.{type}.city.jsonl")
+    directory = Path(tmpdir)
+    for layer in types:
         dataset.to_cityjson(
-            outfile_cityjsonl,
-            types=[type],
+            directory / f"{dataset_id}.{layer}.city.jsonl",
+            types=[layer],
             seq=True,
             split=split,
-            progress_messages={"description": f"Generating CityJSONSeq files: {type}"},
-            # simple_output=simple_output,
+            progress_messages={"description": f"Generating CityJSONSeq files: {layer}"},
         )
 
-    # decoder = msgspec.json.Decoder(dict)
-
-    buffer = []
-
-    if split > 1:
-        filename_pattern = str(Path(tmpdir, "*.city.*.jsonl"))
-    else:
-        filename_pattern = str(Path(tmpdir, "*.city.jsonl"))
-
-    for type in types:
-        for filename in glob.glob(filename_pattern):
-            if f".{type}." not in filename:
-                continue
-
-            with open(filename, "r") as f:
-                next(f)  # Skip the first line
-
-                for i, line in enumerate(f):
-                    cityjson = line.strip()
-                    # data = decoder.decode(cityjson)
-                    data = json.loads(cityjson)
-
-                    objects = [
-                        {
-                            "_id": k,
-                            "cityjson": cityjson,
-                        }
-                        for k in data["CityObjects"].keys()
-                    ]
-                    buffer += objects
-
-    # TODO: Avoid having entire buffer in memory
-    # print(buffer)
-    # convert buffer to DataFrame. both `_id`, `cityjson` columns are str type
-    df = pd.DataFrame(buffer, dtype=str)
-    # print(df.head())
-    df.to_parquet(outfile, compression="zstd")
-
-    # return df
+    frame = pd.DataFrame(
+        _cityobjects(directory, types), columns=["_id", "cityjson"], dtype=str
+    )
+    frame.to_parquet(outfile, compression="zstd")

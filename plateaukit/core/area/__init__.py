@@ -1,20 +1,8 @@
-import tempfile
 from typing import Literal, TextIO
 
-import ipydeck
-import pydeck
-
+from plateaukit.core.area import _display
 from plateaukit.core.area._export import to_cityjson, to_geojson
-from plateaukit.core.area._llm import chat, set_llm
 from plateaukit.core.layer import BaseLayer, GeoDataFrameLayer
-from plateaukit.core.widgets.cityview_widget import CityViewWidget
-from plateaukit.core.widgets.interactive_deck import InteractiveDeck
-
-
-def _is_colab():
-    import sys
-
-    return "google.colab.output" in sys.modules
 
 
 class Area:
@@ -89,152 +77,23 @@ class Area:
         return [(bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2]
 
     def pydeck(self, opacity: float = 1):
-        # cx, cy = self.get_centroid()
-
-        bbox = self.gdf.total_bounds
-        points = [(bbox[0], bbox[1]), (bbox[2], bbox[3])]
-        # print(points)
-
-        view_state = pydeck.data_utils.compute_view(points, view_proportion=1)
-        view_state.pitch = 45
-
-        deck = pydeck.Deck(
-            layers=[
-                pydeck.Layer(
-                    "GeoJsonLayer",
-                    data=self.gdf,
-                    filled=True,
-                    get_fill_color="fill_color || color || [255, 255, 255]",
-                    # get_fill_color=[255, 255, 255, 240],
-                    # get_line_color=[255, 255, 255],
-                    opacity=opacity,
-                    extruded=True,
-                    # wireframe=True,
-                    get_elevation="measuredHeight",
-                    pickable=True,
-                    auto_highlight=True,
-                )
-                # pydeck.Layer(
-                #     "PolygonLayer",
-                #     data=self.gdf,
-                #     get_polygon="geometry.coordinates",
-                #     filled=True,
-                #     stroked=False,
-                #     get_fill_color=[0, 0, 0, 20],
-                #     get_line_color=[0, 0, 0, 20],
-                # )
-            ],
-            initial_view_state=view_state,
-            # initial_view_state=pydeck.ViewState(
-            #     latitude=cy,
-            #     longitude=cx,
-            #     zoom=1,
-            #     pitch=0,
-            #     bearing=0,
-            # ),
-            tooltip={
-                "style": {
-                    "font-family": "sans-serif",
-                    "font-size": "8px",
-                    "color": "white",
-                },
-            },
-        )
-
-        return deck
+        return _display.pydeck(self.gdf, opacity)
 
     def ipydeck(self, opacity: float = 1):
-        bbox = self.gdf.total_bounds
-        points = [(bbox[0], bbox[1]), (bbox[2], bbox[3])]
-        # print(points)
-
-        view_state = pydeck.data_utils.compute_view(points, view_proportion=1)
-        # print(view_state, type(view_state))
-        view_state.pitch = 45
-
-        view_state = ipydeck.ViewState(
-            **{
-                "longitude": view_state.longitude,
-                "latitude": view_state.latitude,
-                "zoom": view_state.zoom,
-                "min_zoom": view_state.min_zoom,
-                "max_zoom": view_state.max_zoom,
-                "pitch": view_state.pitch,
-                "bearing": view_state.bearing,
-            }
-        )
-
-        deck = ipydeck.Deck(
-            layers=[
-                ipydeck.Layer(
-                    "GeoJsonLayer",
-                    data=self.gdf,
-                    filled=True,
-                    get_fill_color="@@=(properties.fill_color || properties.color || [255, 255, 255])",
-                    # get_fill_color=[255, 255, 255, 240],
-                    # get_line_color=[255, 255, 255],
-                    opacity=opacity,
-                    extruded=True,
-                    # wireframe=True,
-                    get_elevation="@@=properties.measuredHeight",
-                    pickable=True,
-                    auto_highlight=True,
-                )
-            ],
-            initial_view_state=view_state,
-            # tooltip={
-            #     "style": {
-            #         "font-family": "sans-serif",
-            #         "font-size": "8px",
-            #         "color": "white",
-            #     },
-            # },
-        )
-
-        return deck
+        return _display.ipydeck(self.gdf, opacity)
 
     def _show_pydeck(self):
-        deck = self.pydeck()
-
-        deck._tooltip = {
-            "html": "<b>ID:</b> {buildingId}",
-            "style": {
-                "font-family": "sans-serif",
-                "font-size": "8px",
-                "color": "white",
-            },
-        }
-
-        try:
-            if __IPYTHON__:  # type: ignore
-                return deck.to_html()
-        except Exception:
-            pass
-
-        with tempfile.NamedTemporaryFile(suffix=".html", delete=False) as fp:
-            deck.to_html(fp.name, open_browser=True)
+        return _display.show_pydeck(self.pydeck())
 
     def _show_ipydeck(self):
-        deck = InteractiveDeck(self.gdf)
-
-        self.selection = deck.selection
-
-        if _is_colab():
-            return deck.deck
-        else:
-            return deck.widget
+        return _display.show_ipydeck(self)
 
     def _show_cityview(self, *, mode: Literal["virtual", "map"] = "virtual", **kwargs):
-        widget = CityViewWidget(self, mode=mode, **kwargs)
-
-        # self.selection = deck.selection
-
-        return widget.widget
+        return _display.show_cityview(self, mode=mode, **kwargs)
 
     def show(
         self,
         renderer: Literal["pydeck", "ipydeck", "cityview"] = "ipydeck",
-        # interactive: bool = True,
         embed: bool = True,
         **kwargs,
     ):
@@ -271,12 +130,16 @@ class Area:
         )
 
     def set_llm(self, llm):
+        from ._llm import set_llm
+
         return set_llm(self, llm)
 
     def chat(
         self, message: str, *, output_format: Literal["map", "dataframe"] | None = "map"
     ):
         """LLM-based chat interface for the area of interest using LangChain."""
+
+        from ._llm import chat
 
         return chat(self, message, output_format=output_format)
 

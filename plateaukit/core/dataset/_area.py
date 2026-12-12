@@ -1,125 +1,74 @@
 import sys
-from typing import Sequence, cast
+from typing import Sequence
 
 import geopandas as gpd
 
-try:
-    from pyogrio import read_dataframe
-except ImportError:
-    read_dataframe = None
-
-from plateaukit import defaults, geocoding
+from plateaukit import defaults
 from plateaukit.core.area import Area, GeoDataFrameLayer
 
 
-def get_area(self):
-    """Get the entire area of the dataset."""
+def _area(dataset, layers, missing="`bldg` layer is required"):
+    if "bldg" not in layers:
+        raise RuntimeError(missing)
+    area = Area(layers, base_layer_name="bldg")
+    area._datasets = [dataset.dataset_id]
+    return area
 
-    if self.dataset_id.endswith(".cloud"):
+
+def _local_frames(dataset):
+    if dataset.dataset_id.endswith(".cloud"):
         raise Exception("Not supported for cloud datasets")
 
-    dataframes = self.load_gdf()
+    for name, frame in dataset.load_gdf().items():
+        if dataset.object_types is None or name in dataset.object_types:
+            yield name, frame
 
-    layers = {}
 
-    for k, gdf in dataframes.items():
-        if self.object_types is None or k in self.object_types:
-            layers[k] = GeoDataFrameLayer(gdf)
+def get_area(self):
+    layers = {name: GeoDataFrameLayer(frame) for name, frame in _local_frames(self)}
+    return _area(self, layers, "Missing building data")
 
-    if "bldg" not in layers:
-        raise RuntimeError("Missing building data")
 
-    area = Area(layers, base_layer_name="bldg")
-    area._datasets = [self.dataset_id]
+def _cloud_layer(dataset_id, bbox):
+    if "pyodide" in sys.modules:
+        try:
+            import pyodide_http
 
-    return area
+            pyodide_http.patch_all()
+        except ImportError:
+            pass
+
+    remote = defaults.cloud_base_url + dataset_id.replace(".cloud", ".fgb")
+    bounds = tuple(bbox) if bbox else None
+    try:
+        from pyogrio import read_dataframe
+    except ImportError:
+        import flatgeobuf
+
+        features = flatgeobuf.load_http(remote, bbox=bounds)
+        frame = gpd.GeoDataFrame.from_features(features)
+    else:
+        frame = read_dataframe(remote, bbox=bounds)
+    return GeoDataFrameLayer(frame)
 
 
 def area_from_bbox(self, bbox: list[float] | None = None):
-    """Get the specified area from the dataset.
-
-    Args:
-        bbox: Bounding box of the area of interest.
-                If not specified, the area of the entire dataset will be returned.
-    """
-
     if self.dataset_id.endswith(".cloud"):
-        if "pyodide" in sys.modules:
-            try:
-                import pyodide_http  # type: ignore
-
-                pyodide_http.patch_all()
-            except Exception:
-                pass
-
-        # Load data from remote flatgeobuf
-        remote_fgb = defaults.cloud_base_url + self.dataset_id.replace(".cloud", ".fgb")
-        if read_dataframe:
-            area_gdf = read_dataframe(
-                remote_fgb,
-                bbox=tuple(bbox) if bbox else None,
-            )
-            area_gdf = cast(gpd.GeoDataFrame, area_gdf)
-        else:
-            import flatgeobuf as fgb
-
-            feature_collection = fgb.load_http(
-                remote_fgb,
-                bbox=tuple(bbox) if bbox else None,
-            )
-            area_gdf = gpd.GeoDataFrame.from_features(feature_collection)
-
-        layers = {}
-        layers["bldg"] = GeoDataFrameLayer(area_gdf)
-        area = Area(layers, base_layer_name="bldg")
-
+        layers = {"bldg": _cloud_layer(self.dataset_id, bbox)}
     else:
-        dataframes = self.load_gdf()
-
-        layers = {}
-
-        for k, gdf in dataframes.items():
-            if self.object_types is None or k in self.object_types:
-                # TODO: Error handling when area_gdf is empty
-                area_gdf = gdf.cx[bbox[0] : bbox[2], bbox[1] : bbox[3]] if bbox else gdf
-                layers[k] = GeoDataFrameLayer(area_gdf)
-
-        if "bldg" not in layers:
-            raise RuntimeError("`bldg` layer is required")
-
-        area = Area(layers, base_layer_name="bldg")
-
-    area._datasets = [self.dataset_id]
-
-    return area
+        layers = {
+            name: GeoDataFrameLayer(frame).get_area(bbox)
+            for name, frame in _local_frames(self)
+        }
+    return _area(self, layers)
 
 
 def area_from_polygons(self, polygons: list[gpd.GeoDataFrame]):
-    """Get an area from the dataset by polygons.
-
-    Args:
-        polygon: Polygon of the area of interest.
-    """
-
-    if self.dataset_id.endswith(".cloud"):
-        raise Exception("Not supported for cloud datasets")
-
-    dataframes = self.load_gdf()
-
-    layers = {}
-
-    for k, gdf in dataframes.items():
-        if self.object_types is None or k in self.object_types:
-            # TODO: Error handling when area_gdf is empty
-            area_gdf = gdf[gdf.geometry.intersects(polygons)]
-            layers[k] = GeoDataFrameLayer(area_gdf)
-
-    if "bldg" not in layers:
-        raise RuntimeError("`bldg` layer is required")
-
-    area = Area(layers, base_layer_name="bldg")
-
-    return area
+    layers = {
+        name: GeoDataFrameLayer(frame[frame.geometry.intersects(polygons)])
+        for name, frame in _local_frames(self)
+    }
+    return _area(self, layers)
 
 
 def area_from_points(
@@ -131,6 +80,8 @@ def area_from_points(
         points: List of points of the area of interest.
         size: Size of the area of interest in meters.
     """
+
+    from plateaukit import geocoding
 
     bbox = geocoding._get_bbox(points)
     bbox = geocoding._pad_bbox(bbox, size)
@@ -146,6 +97,8 @@ def area_from_address(self, address: str, size: list[float] = [1000, 1000]):
         size: Size of the area of interest in meters.
     """
 
+    from plateaukit import geocoding
+
     bbox = geocoding.bbox_from_address(address, min_size=size)
 
     return self.area_from_bbox(bbox)
@@ -158,6 +111,8 @@ def area_from_postcode(self, postcode: str):
         postcode: Postal code of the area of interest.
     """
 
+    from plateaukit import geocoding
+
     bbox = geocoding.bbox_from_postcode(postcode)
 
     return self.area_from_bbox(bbox)
@@ -169,6 +124,8 @@ def area_from_landmark(self, landmark: str, min_size: list[float] = [1000, 1000]
     Args:
         landmark: Landmark of the area of interest.
     """
+    from plateaukit import geocoding
+
     bbox = geocoding.bbox_from_landmark(landmark, min_size=min_size)
 
     return self.area_from_bbox(bbox)
