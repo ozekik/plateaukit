@@ -9,6 +9,26 @@ from plateaukit.readers.citygml.source import DatasetSource
 from plateaukit.logger import set_log_level
 
 
+EXPORT_TYPES = (
+    "bldg",
+    "brid",
+    "dem",
+    "fld",
+    "frn",
+    "lsld",
+    "luse",
+    "tran",
+    "urf",
+    "rwy",
+    "trk",
+    "squr",
+    "wtr",
+    "tnm",
+    "htd",
+    "ifld",
+)
+
+
 @cli.command(name="export-cityjson", aliases=["generate-cityjson"])
 @click.argument("infiles", nargs=-1)
 @click.argument("outfile", nargs=1, required=True)
@@ -17,10 +37,7 @@ from plateaukit.logger import set_log_level
     "--type",
     "-t",
     "types",
-    type=click.Choice(
-        ["bldg", "brid", "dem", "fld", "frn", "lsld", "luse", "tran", "urf"],
-        case_sensitive=True,
-    ),
+    type=click.Choice(EXPORT_TYPES),
     default=["bldg"],
     multiple=True,
 )
@@ -97,10 +114,7 @@ def export_cityjson_cmd(
     "--type",
     "-t",
     "types",
-    type=click.Choice(
-        ["bldg", "brid", "dem", "fld", "frn", "lsld", "luse", "tran", "urf"],
-        case_sensitive=True,
-    ),
+    type=click.Choice(EXPORT_TYPES),
     default=["bldg"],
     multiple=True,
 )

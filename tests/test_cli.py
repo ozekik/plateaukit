@@ -58,3 +58,28 @@ def test_roundtrip(tmp_path, suffix, number):
         with path.open(encoding="utf8") as f:
             rows = [json.loads(line) for line in f]
         assert len(rows) == count + int(fmt == "cityjson")
+
+
+@pytest.mark.parametrize("fmt", ["cityjson", "geojson"])
+def test_water_export(tmp_path, fmt):
+    from tests.test_parser import SURFACE
+
+    source = tmp_path / "water.gml"
+    source.write_text(
+        f"""<core:CityModel xmlns:core="http://www.opengis.net/citygml/2.0"
+        xmlns:gml="http://www.opengis.net/gml"
+        xmlns:wtr="http://www.opengis.net/citygml/waterbody/2.0">
+        <gml:boundedBy><gml:Envelope srsName="http://www.opengis.net/def/crs/EPSG/0/6697"/></gml:boundedBy>
+        <core:cityObjectMember><wtr:WaterBody gml:id="lake">
+        <wtr:lod1MultiSurface><gml:MultiSurface>{SURFACE}</gml:MultiSurface></wtr:lod1MultiSurface>
+        </wtr:WaterBody></core:cityObjectMember>
+        </core:CityModel>""",
+        encoding="utf8",
+    )
+    path = tmp_path / "water.json"
+    invoke("export-" + fmt, "-t", "wtr", str(source), str(path))
+    data = json.loads(path.read_text(encoding="utf8"))
+    if fmt == "geojson":
+        assert data["features"][0]["properties"]["gmlId"] == "lake"
+    else:
+        assert data["CityObjects"]["lake"]["type"] == "WaterBody"
