@@ -39,4 +39,11 @@ def write_layer(directory: Path, layer: str, destination: Path):
 
         write_dataframe(frame, destination, driver="GPKG")
     else:
-        frame.to_parquet(destination, compression="zstd")
+        # Preserve row labels when a query reads only matching row groups.
+        frame.to_parquet(
+            destination,
+            compression="zstd",
+            index=True,
+            row_group_size=4096,
+            write_covering_bbox="bbox" not in frame.columns,
+        )

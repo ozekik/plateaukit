@@ -8,26 +8,40 @@ from plateaukit import defaults
 from plateaukit.core.area import Area, GeoDataFrameLayer
 
 
-def _area(dataset, layers, missing="`bldg` layer is required"):
-    if "bldg" not in layers:
+def _area(
+    dataset, layers, missing="No prebuilt layers match the requested object types"
+):
+    if not layers:
         raise RuntimeError(missing)
     area = Area(layers, base_layer_name="bldg")
     area._datasets = [dataset.dataset_id]
     return area
 
 
-def _local_frames(dataset):
+def _local_frames(dataset, bbox=None):
     if dataset.dataset_id.endswith(".cloud"):
         raise Exception("Not supported for cloud datasets")
 
-    for name, frame in dataset.load_gdf().items():
+    frames = None
+    key = "parquet", tuple(dataset.object_types or ())
+    if bbox and key not in dataset._gdf_cache:
+        from ._dataset import Config, Dataset
+        from ._storage import read_candidates
+
+        # Custom data loaders take precedence over the local registry.
+        if getattr(dataset.load_gdf, "__func__", None) is Dataset.load_gdf:
+            record = Config().datasets.get(dataset.dataset_id, {})
+            frames = read_candidates(record, dataset.object_types, bbox)
+    if frames is None:
+        frames = dataset.load_gdf()
+    for name, frame in frames.items():
         if dataset.object_types is None or name in dataset.object_types:
             yield name, frame
 
 
 def get_area(self):
     layers = {name: GeoDataFrameLayer(frame) for name, frame in _local_frames(self)}
-    return _area(self, layers, "Missing building data")
+    return _area(self, layers)
 
 
 def _cloud_layer(dataset_id, bbox):
@@ -59,7 +73,7 @@ def area_from_bbox(self, bbox: list[float] | None = None):
     else:
         layers = {
             name: GeoDataFrameLayer(frame).get_area(bbox)
-            for name, frame in _local_frames(self)
+            for name, frame in _local_frames(self, bbox)
         }
     return _area(self, layers)
 
@@ -79,13 +93,18 @@ def area_from_polygons(self, polygons: list[gpd.GeoDataFrame]):
         )
     elif isinstance(polygons, gpd.GeoDataFrame):
         polygons = union_all(polygons.geometry)
+    bounds = (
+        None
+        if isinstance(polygons, gpd.GeoSeries) or polygons.is_empty
+        else polygons.bounds
+    )
     layers = {
         name: (
             GeoDataFrameLayer(frame[frame.geometry.intersects(polygons)])
             if isinstance(polygons, gpd.GeoSeries)
             else GeoDataFrameLayer(frame).intersecting(polygons)
         )
-        for name, frame in _local_frames(self)
+        for name, frame in _local_frames(self, bounds)
     }
     return _area(self, layers)
 

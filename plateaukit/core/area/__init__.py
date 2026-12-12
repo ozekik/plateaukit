@@ -1,3 +1,4 @@
+from os import PathLike
 from typing import Literal, TextIO
 
 from plateaukit.core.area import _display
@@ -31,6 +32,10 @@ class Area:
                     "base_layer_name is required when layer_or_layers is a dictionary"
                 )
             layers = layer_or_layers
+            if not layers:
+                raise ValueError("An area must contain at least one layer")
+            if base_layer_name == "bldg" and base_layer_name not in layers:
+                base_layer_name = next(iter(layers))
             base_layer = layers[base_layer_name]
 
         self.layers = layers
@@ -44,19 +49,15 @@ class Area:
 
     @property
     def gdf(self):
-        # NOTE: For backward compatibility
-        if "bldg" in self.layers and isinstance(self.layers["bldg"], GeoDataFrameLayer):
-            return self.layers["bldg"].gdf
-        else:
-            raise RuntimeError()
+        if not isinstance(self.base_layer, GeoDataFrameLayer):
+            raise RuntimeError("Base layer has no GeoDataFrame")
+        return self.base_layer.gdf
 
     @gdf.setter
     def gdf(self, value):
-        # NOTE: For backward compatibility
-        if "bldg" in self.layers and isinstance(self.layers["bldg"], GeoDataFrameLayer):
-            self.layers["bldg"].gdf = value
-        else:
-            raise RuntimeError()
+        if not isinstance(self.base_layer, GeoDataFrameLayer):
+            raise RuntimeError("Base layer has no GeoDataFrame")
+        self.base_layer.gdf = value
 
     def get_area(self, bbox: list[float] | None = None):
         """Get the specified area from the dataset.
@@ -111,24 +112,33 @@ class Area:
     def dict(self):
         return self.gdf.to_dict()
 
-    def to_geojson(self, file: str | None = None):
+    def to_geojson(
+        self, file: str | PathLike | TextIO | None = None, *, seq: bool = False
+    ):
         """Export the area in GeoJSON format."""
 
-        return to_geojson(self, file)
+        return to_geojson(self, file, seq=seq)
 
     def to_cityjson(
         self,
-        file: str | TextIO,
+        file: str | PathLike | TextIO,
         *,
         types: list[str] | None = None,
         ground: bool = False,
         seq: bool = False,
         target_epsg: int = 4326,
+        strict: bool = False,
     ):
         """Export the area in CityJSON format."""
 
         return to_cityjson(
-            self, file, types=types, ground=ground, seq=seq, target_epsg=target_epsg
+            self,
+            file,
+            types=types,
+            ground=ground,
+            seq=seq,
+            target_epsg=target_epsg,
+            strict=strict,
         )
 
     def set_llm(self, llm):
@@ -149,9 +159,7 @@ class Area:
     def buildings(self):
         from plateaukit.core.models import Building
 
-        # TODO: Filter and return buildings only
-
-        for row in self.gdf.itertuples():
-            df = self.gdf.loc[[row.Index]]
-
-            yield Building(df)
+        if "bldg" in self.layers:
+            frame = self.layers["bldg"].gdf
+            for index in range(len(frame)):
+                yield Building(frame.iloc[[index]])
