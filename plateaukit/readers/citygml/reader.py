@@ -1,7 +1,6 @@
 import io
 import math
 import os.path
-from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
 from zipfile import ZipFile
@@ -71,15 +70,9 @@ class Readable:
         return len(self.files)
 
 
-@dataclass
-class ConcurrentStatus:
-    quit = None
-
-
 class CityGMLReader:
-    def __init__(self, concurrent_status=None):
+    def __init__(self):
         self.report = ConversionReport()
-        self.concurrent_status = concurrent_status or ConcurrentStatus()
 
     def _make_codelist_file_map(self, codelist_infiles, base_path, *, zip_fs=None):
         _open = zip_fs.open
@@ -176,16 +169,7 @@ class CityGMLReader:
 
             for infile in infiles:
                 with _open(infile, "rb") as f:
-                    co_iter = parser.iterparse(f, selection=selection)
-
-                    for city_obj in co_iter:
-                        if (
-                            self.concurrent_status.quit
-                            and self.concurrent_status.quit.is_set()
-                        ):
-                            raise SystemExit
-
-                        yield city_obj
+                    yield from parser.iterparse(f, selection=selection)
         finally:
             if zipfile:
                 zip_fs.close()

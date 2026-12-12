@@ -1,9 +1,9 @@
 import json
 from collections import defaultdict
 from pathlib import Path
-from pydantic import BaseModel, Field, PrivateAttr
 
 from platformdirs import user_config_dir, user_data_dir
+from pydantic import BaseModel, Field, PrivateAttr
 from pydantic import __version__ as pydantic_version
 
 
@@ -52,9 +52,3 @@ class Config(BaseModel):
         else:
             content = self.model_dump_json(**options)
         Path(self.path).write_text(content, encoding="utf-8")
-
-
-if pydantic_version.startswith("1"):
-    ConfigV1 = Config
-else:
-    ConfigV2 = Config

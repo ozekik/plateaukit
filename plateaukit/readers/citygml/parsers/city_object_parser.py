@@ -1,7 +1,7 @@
 import pyproj
 from lxml import etree
 
-from plateaukit.readers.citygml.constants import default_nsmap
+from plateaukit.constants import default_nsmap
 from plateaukit.readers.citygml.extractors import city_object_extractors as extractors
 from plateaukit.readers.citygml.ir_models import Building, IRCityObject
 from plateaukit.readers.citygml.parsers.codelist_parser import Codelists

@@ -1,15 +1,13 @@
 import pyproj
 from lxml import etree
 
-from plateaukit.readers.citygml.constants import default_nsmap
+from plateaukit.constants import default_nsmap
 from plateaukit.readers.citygml.ir_models import IRGeometry, Point, Surface
 from plateaukit.readers.citygml.parsers.namespaces import IUR, WATER
 
 MAPLIBRE_SCALE_FACTOR = 10000000
 MERCATOR_HALF_WORLD_LENGTH = 20037508.342789243906736373901367187500
 
-
-Vector3 = Point
 
 # Property order is significant for downstream LOD selection and exports.
 SURFACE_PROPERTIES = tuple(f"lod{n}MultiSurface" for n in range(5))
@@ -79,8 +77,8 @@ class GeometryParser:
     def _transform(
         self,
         vertices: list[Point],
-        scale: Vector3 = (1, 1, 1),
-        translate: Vector3 = (0, 0, 0),
+        scale: Point = (1, 1, 1),
+        translate: Point = (0, 0, 0),
     ) -> list[Point]:
 
         transformed = []

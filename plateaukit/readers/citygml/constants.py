@@ -1,5 +1,3 @@
-from plateaukit.constants import default_nsmap
-
 # NOTE: https://www.mlit.go.jp/plateau/file/libraries/doc/plateau_doc_0002_ver04.pdf#page=66
 data_type_display_names_v4 = {
     "bldg": {
@@ -157,7 +155,7 @@ data_type_display_names_v3 = {
 
 # NOTE: https://www.mlit.go.jp/plateau/file/libraries/doc/plateau_doc_0001_ver02.pdf#page=336
 # NOTE: https://www.mlit.go.jp/plateau/file/libraries/doc/plateau_doc_0002_ver02.pdf#page=61
-data_type_display_names = data_type_display_names_v2 = {
+data_type_display_names_v2 = {
     "bldg": {
         "ja": "建築物",
     },

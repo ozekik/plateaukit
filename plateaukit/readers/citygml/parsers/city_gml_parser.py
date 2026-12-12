@@ -6,7 +6,7 @@ from typing import BinaryIO
 import pyproj
 from lxml import etree
 
-from plateaukit.readers.citygml.constants import default_nsmap
+from plateaukit.constants import default_nsmap
 from plateaukit.readers.citygml.ir_models import IRCityObject, IRDocument
 from plateaukit.readers.citygml.parsers.city_object_parser import (
     PLATEAUCityObjectParser,

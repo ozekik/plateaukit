@@ -5,7 +5,7 @@ from io import BytesIO
 import pytest
 from lxml import etree
 
-from plateaukit.readers.citygml.constants import default_nsmap
+from plateaukit.constants import default_nsmap
 from plateaukit.readers.citygml.parsers import PLATEAUCityObjectParser
 
 NS = {

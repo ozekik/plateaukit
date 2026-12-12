@@ -2,7 +2,7 @@ from typing import BinaryIO
 
 from lxml import etree
 
-from plateaukit.readers.citygml.constants import default_nsmap
+from plateaukit.constants import default_nsmap
 
 
 class CodelistParser:

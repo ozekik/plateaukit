@@ -1,6 +1,6 @@
 """Resolve XML namespaces by URI, independent of local prefixes."""
 
-from plateaukit.readers.citygml.constants import default_nsmap
+from plateaukit.constants import default_nsmap
 
 IUR = "https://www.geospatial.jp/iur/"
 WATER = "http://www.opengis.net/citygml/waterbody/2.0"
