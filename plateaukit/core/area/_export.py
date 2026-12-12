@@ -1,10 +1,7 @@
-from pathlib import Path
+from contextlib import nullcontext
 from typing import TextIO
 
-import pandas as pd
-
 from plateaukit.config import Config
-from plateaukit.logger import logger
 
 
 def to_geojson(self, file: str | None = None):
@@ -15,7 +12,7 @@ def to_geojson(self, file: str | None = None):
     data = self.gdf.to_json(ensure_ascii=False)
 
     if file is not None:
-        with open(file, "w") as f:
+        with open(file, "w", encoding="utf-8") as f:
             f.write(data)
     else:
         return data
@@ -41,41 +38,39 @@ def to_cityjson(
 
     types = list(self.layers.keys()) if types is None else types
 
-    # TODO: Support non-building types
-    # selection = self.gdf["buildingId"].tolist()
-    selection = sum([layer.gdf["gmlId"].tolist() for layer in self.layers.values()], [])
-    logger.debug(selection)
-
+    selection = [
+        object_id for layer in self.layers.values() for object_id in layer.gdf["gmlId"]
+    ]
     config = Config()
-
     for dataset_id in self._datasets:
-        # co_parquet_path = Path(config.data_dir, f"{dataset_id}.cityobjects.parquet")
-        co_parquet_path = config.datasets.get(dataset_id, {}).get("cityobjects", None)
-        co_parquet_path = Path(co_parquet_path) if co_parquet_path else None
+        path = config.datasets.get(dataset_id, {}).get("cityobjects")
+        if seq and path and target_epsg == 4326:
+            from pyarrow import dataset as ds
 
-        if seq and co_parquet_path is not None and target_epsg == 4326:
-            selection = sum(
-                [layer.gdf["gmlId"].tolist() for layer in self.layers.values()], []
+            # Project and filter at the Parquet reader, before materializing
+            # large CityJSON payloads. Older pandas Parquet files work too.
+            source = ds.dataset(path, format="parquet")
+            output = (
+                open(file, "w", encoding="utf-8")
+                if isinstance(file, str)
+                else nullcontext(file)
             )
-            df = pd.read_parquet(co_parquet_path)
-            # Get rows where df._id in selection:
-            df = df[df._id.isin(selection)]
-            # Write value of `cityjson` row of each row to a line in the file.
-            assert target_epsg == 4326
-            cjseq_header = (
-                '{"type":"CityJSON","version":"2.0","transform":{"scale":[1.0,1.0,1.0],"translate":[0.0,0.0,0.0]},'
-                + f'"metadata":{{"referenceSystem":"https://www.opengis.net/def/crs/EPSG/0/{target_epsg}"}},"vertices":[]}}'
-            )
-            if isinstance(file, str):
-                with open(file, "w") as f:
-                    f.write(cjseq_header + "\n")
-                    for row in df.itertuples():
-                        f.write(str(row.cityjson) + "\n")
-            else:
-                file.write(cjseq_header + "\n")
-                for row in df.itertuples():
-                    file.write(str(row.cityjson) + "\n")
-                file.seek(0)
+            with output as stream:
+                stream.write(
+                    '{"type":"CityJSON","version":"2.0","transform":{"scale":[1.0,1.0,1.0],"translate":[0.0,0.0,0.0]},'
+                    + f'"metadata":{{"referenceSystem":"https://www.opengis.net/def/crs/EPSG/0/{target_epsg}"}},"vertices":[]}}\n'
+                )
+                if selection:
+                    for batch in source.to_batches(
+                        columns=["cityjson"],
+                        filter=ds.field("_id").isin(selection),
+                        batch_size=1024,
+                    ):
+                        stream.writelines(
+                            line.as_py() + "\n" for line in batch.column(0)
+                        )
+                if not isinstance(file, str):
+                    stream.seek(0)
         else:
             if not isinstance(file, str):
                 raise ValueError("File-like object is not supported for direct export")

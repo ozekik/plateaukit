@@ -68,7 +68,9 @@ class Area:
 
         layers = {name: layer.get_area(bbox) for name, layer in self.layers.items()}
 
-        return Area(layers, base_layer_name=self.base_layer_name)
+        area = Area(layers, base_layer_name=self.base_layer_name)
+        area._datasets = self._datasets
+        return area
 
     def get_centroid(self) -> list[float]:
         """Get the centroid of the area of interest."""

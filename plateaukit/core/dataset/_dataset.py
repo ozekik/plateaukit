@@ -1,21 +1,13 @@
-from os import PathLike
-from typing import Literal, Sequence
+from __future__ import annotations
 
-import geopandas as gpd
+from collections.abc import Sequence
+from os import PathLike
+from typing import TYPE_CHECKING, Literal
 
 from plateaukit.config import Config
-from plateaukit.core.dataset._area import (
-    area_from_address,
-    area_from_bbox,
-    area_from_landmark,
-    area_from_points,
-    area_from_polygons,
-    area_from_postcode,
-    get_area,
-)
-from plateaukit.core.dataset._storage import read_layers
-from plateaukit.core.dataset._to_cityjson import to_cityjson
-from plateaukit.core.dataset._to_geojson import dem_to_geojson, to_geojson
+
+if TYPE_CHECKING:
+    import geopandas as gpd
 
 
 class Dataset:
@@ -55,6 +47,8 @@ class Dataset:
 
         key = format, tuple(self.object_types or ())
         if key not in self._gdf_cache:
+            from ._storage import read_layers
+
             self._gdf_cache[key] = read_layers(
                 Config().datasets[self.dataset_id], format, self.object_types
             )
@@ -62,6 +56,8 @@ class Dataset:
 
     def get_area(self):
         """Get the entire area of the dataset."""
+
+        from ._area import get_area
 
         return get_area(self)
 
@@ -73,6 +69,8 @@ class Dataset:
                    If not specified, the area of the entire dataset will be returned.
         """
 
+        from ._area import area_from_bbox
+
         return area_from_bbox(self, bbox)
 
     def area_from_polygons(self, polygons: list[gpd.GeoDataFrame]):
@@ -81,6 +79,8 @@ class Dataset:
         Args:
             polygon: Polygon of the area of interest.
         """
+
+        from ._area import area_from_polygons
 
         return area_from_polygons(self, polygons)
 
@@ -94,6 +94,8 @@ class Dataset:
             size: Size of the area of interest in meters.
         """
 
+        from ._area import area_from_points
+
         return area_from_points(self, points, size=size)
 
     def area_from_address(self, address: str, size: list[float] = [1000, 1000]):
@@ -104,6 +106,8 @@ class Dataset:
             size: Size of the area of interest in meters.
         """
 
+        from ._area import area_from_address
+
         return area_from_address(self, address, size=size)
 
     def area_from_postcode(self, postcode: str):
@@ -113,6 +117,8 @@ class Dataset:
             postcode: Postal code of the area of interest.
         """
 
+        from ._area import area_from_postcode
+
         return area_from_postcode(self, postcode)
 
     def area_from_landmark(self, landmark: str, min_size: list[float] = [1000, 1000]):
@@ -121,6 +127,8 @@ class Dataset:
         Args:
             landmark: Landmark of the area of interest.
         """
+
+        from ._area import area_from_landmark
 
         return area_from_landmark(self, landmark, min_size=min_size)
 
@@ -152,6 +160,8 @@ class Dataset:
             split: Split the output into specified number of files.
             **kwargs: Keyword arguments for the generator.
         """
+
+        from ._to_geojson import to_geojson
 
         return to_geojson(
             self,
@@ -191,6 +201,8 @@ class Dataset:
             **kwargs: Keyword arguments for the generator.
         """
 
+        from ._to_geojson import dem_to_geojson
+
         return dem_to_geojson(
             self,
             outfile,
@@ -227,6 +239,8 @@ class Dataset:
             seq: Export CityJSONSeq.
             **kwargs: Keyword arguments for the generator.
         """
+
+        from ._to_cityjson import to_cityjson
 
         return to_cityjson(
             self,

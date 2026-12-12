@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 
 from geopandas import GeoDataFrame
+from shapely import box
 
 
 class BaseLayer(ABC):
@@ -26,10 +27,11 @@ class GeoDataFrameLayer(BaseLayer):
         return "GeoDataFrameLayer()"
 
     def get_area(self, bbox: list[float] | None = None):
-        area_gdf = (
-            self.gdf.cx[bbox[0] : bbox[2], bbox[1] : bbox[3]] if bbox else self.gdf
-        )
+        if not bbox:
+            return GeoDataFrameLayer(self.gdf)
+        return self.intersecting(box(*bbox))
 
-        # TODO: Error handling when area_gdf is empty
-
-        return GeoDataFrameLayer(area_gdf)
+    def intersecting(self, geometry):
+        # Use positional indices so duplicate labels and source row order survive.
+        rows = self.gdf.sindex.query(geometry, predicate="intersects", sort=True)
+        return GeoDataFrameLayer(self.gdf.iloc[rows])

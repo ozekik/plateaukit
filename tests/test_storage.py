@@ -137,3 +137,68 @@ def test_deck_renderers(frame):
     for deck in (area.pydeck(0.5), area.ipydeck(0.5)):
         assert deck.initial_view_state.pitch == 45
         assert len(deck.layers) == 1
+
+
+def test_bbox_and_polygons_retain_order_and_indices(monkeypatch, frame):
+    from shapely.geometry import box
+
+    ds = Dataset("city")
+    frame.index = [9, 9]
+    monkeypatch.setattr(ds, "load_gdf", lambda: {"bldg": frame})
+    first = box(134, 33, 135, 34)
+    both = box(134, 33, 137, 36)
+    assert ds.area_from_bbox(list(both.bounds)).gdf.equals(frame)
+    assert ds.area_from_polygons(first).gdf.equals(frame.iloc[:1])
+    polygons = [gpd.GeoDataFrame(geometry=[poly], crs=4326) for poly in (both, first)]
+    assert ds.area_from_polygons(polygons).gdf.equals(frame)
+    assert ds.area_from_polygons([]).gdf.empty
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_cityjson_query(tmp_path, registry, frame, monkeypatch, legacy):
+    import json
+    from io import StringIO
+
+    import pandas as pd
+
+    from plateaukit.prebuild._cityobjectsdb import _write_cityobjects
+
+    record, _ = registry
+    path = tmp_path / "objects.parquet"
+    record["cityobjects"] = str(path)
+    records = [(str(i), "{}") for i in range(1024)] + [
+        ("a", '{"id":"a"}'),
+        ("b", '{"id":"b"}'),
+    ]
+    if legacy:
+        pd.DataFrame(records, columns=["_id", "cityjson"]).to_parquet(path)
+    else:
+        _write_cityobjects(records, path)
+    assert len(pd.read_parquet(path)) == len(records)
+    ds = Dataset("city")
+    monkeypatch.setattr(ds, "load_gdf", lambda: {"bldg": frame})
+    monkeypatch.setattr("plateaukit.core.area._export.Config", _dataset.Config)
+    area = ds.get_area()
+    output = StringIO()
+    area.get_area([134, 33, 135.5, 34.5]).to_cityjson(output, seq=True)
+    header, feature = map(json.loads, output.readlines())
+    assert header["type"] == "CityJSON"
+    assert feature == {"id": "a"}
+
+    filename = tmp_path / "empty.jsonl"
+    area.get_area([1, 1, 2, 2]).to_cityjson(str(filename), seq=True)
+    assert json.loads(filename.read_text())["type"] == "CityJSON"
+
+
+def test_lean_import():
+    import subprocess
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, plateaukit; plateaukit.Dataset('test'); "
+            "assert not {'geopandas', 'ipydeck', 'pyarrow', 'pandas', 'pydeck'} & sys.modules.keys()",
+        ],
+        check=True,
+    )

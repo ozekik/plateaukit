@@ -1,7 +1,6 @@
 import json
+from itertools import islice
 from pathlib import Path
-
-import pandas as pd
 
 from plateaukit.core.dataset import load_dataset
 
@@ -35,7 +34,16 @@ def _prebuild_cityobjects_db(
             progress_messages={"description": f"Generating CityJSONSeq files: {layer}"},
         )
 
-    frame = pd.DataFrame(
-        _cityobjects(directory, types), columns=["_id", "cityjson"], dtype=str
-    )
-    frame.to_parquet(outfile, compression="zstd")
+    _write_cityobjects(_cityobjects(directory, types), outfile)
+
+
+def _write_cityobjects(records, outfile):
+    """Limit memory to one row group, even for multi-file datasets."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    schema = pa.schema([("_id", pa.string()), ("cityjson", pa.string())])
+    records = iter(records)
+    with pq.ParquetWriter(outfile, schema, compression="zstd") as writer:
+        while rows := list(islice(records, 1024)):
+            writer.write_table(pa.Table.from_arrays(list(zip(*rows)), schema=schema))

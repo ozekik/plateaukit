@@ -1,7 +1,8 @@
 import sys
-from typing import Sequence
+from collections.abc import Sequence
 
 import geopandas as gpd
+from shapely import union_all
 
 from plateaukit import defaults
 from plateaukit.core.area import Area, GeoDataFrameLayer
@@ -64,8 +65,26 @@ def area_from_bbox(self, bbox: list[float] | None = None):
 
 
 def area_from_polygons(self, polygons: list[gpd.GeoDataFrame]):
+    if isinstance(polygons, list):
+        # A list of frames is the public API. Scalar Shapely geometries are
+        # also accepted for callers using the historical predicate directly.
+        polygons = union_all(
+            [
+                geom
+                for value in polygons
+                for geom in (
+                    value.geometry if isinstance(value, gpd.GeoDataFrame) else [value]
+                )
+            ]
+        )
+    elif isinstance(polygons, gpd.GeoDataFrame):
+        polygons = union_all(polygons.geometry)
     layers = {
-        name: GeoDataFrameLayer(frame[frame.geometry.intersects(polygons)])
+        name: (
+            GeoDataFrameLayer(frame[frame.geometry.intersects(polygons)])
+            if isinstance(polygons, gpd.GeoSeries)
+            else GeoDataFrameLayer(frame).intersecting(polygons)
+        )
         for name, frame in _local_frames(self)
     }
     return _area(self, layers)
