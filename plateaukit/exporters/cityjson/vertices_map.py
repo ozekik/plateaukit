@@ -4,10 +4,6 @@ class VerticesMap:
     def __init__(self):
         self.index_by_vertex: dict[tuple[float, float, float], int] = {}
 
-    @property
-    def counter(self):
-        return len(self.index_by_vertex)
-
     def to_index(self, vertex: tuple[float, float, float]):
         return self.index_by_vertex.setdefault(vertex, len(self.index_by_vertex))
 
