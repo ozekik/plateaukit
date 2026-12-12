@@ -47,7 +47,7 @@ def list_cmd(local, all):
 
     利用可能およびインストール済みのデータセットを表示します。
     """
-    from plateaukit.download import city_list
+    from plateaukit.download.catalog import find_dataset
 
     config = Config()
 
@@ -55,9 +55,7 @@ def list_cmd(local, all):
         table = PrettyTable()
         table.field_names = ["id", "name", "homepage", "formats"]
         for dataset_id, record in config.datasets.items():
-            city = next(
-                filter(lambda x: x["dataset_id"] == dataset_id, city_list), None
-            )
+            city = find_dataset(dataset_id)
             if not city:
                 continue
             table.add_row(

@@ -1,7 +1,7 @@
 import json
 from collections import defaultdict
 from pathlib import Path
-from typing import Annotated, Any, DefaultDict
+from pydantic import BaseModel, Field, PrivateAttr
 
 from platformdirs import user_config_dir, user_data_dir
 from pydantic import __version__ as pydantic_version
@@ -21,130 +21,40 @@ def _sort_dataset_entry(entry: dict[str, str]):
     return dict(metadata_items + data_items)
 
 
+class Config(BaseModel):
+    """Persistent dataset index shared by the CLI and Python API."""
+
+    path: str
+    datasets: dict[str, dict] = Field(default_factory=dict)
+    _data_dir: str = PrivateAttr(default=str(Path(user_data_dir("plateaukit"), "data")))
+
+    def __init__(self, **kwargs):
+        path = kwargs.pop("path", None)
+        if path is None:
+            path = Path(user_config_dir("plateaukit"), "config.json")
+            path.parent.mkdir(parents=True, exist_ok=True)
+        path = Path(path).resolve()
+        super().__init__(path=str(path), **kwargs)
+        Path(self._data_dir).mkdir(parents=True, exist_ok=True)
+        content = path.read_text(encoding="utf-8") if path.exists() else ""
+        self.datasets = defaultdict(
+            dict, json.loads(content or "{}").get("datasets", {})
+        )
+
+    @property
+    def data_dir(self):
+        return self._data_dir
+
+    def save(self):
+        options = dict(indent=2, exclude_none=True, exclude={"path"})
+        if pydantic_version.startswith("1"):
+            content = self.json(ensure_ascii=False, **options)
+        else:
+            content = self.model_dump_json(**options)
+        Path(self.path).write_text(content, encoding="utf-8")
+
+
 if pydantic_version.startswith("1"):
-    from pydantic import BaseModel, Field, PrivateAttr, validator
-
-    class ConfigV1(BaseModel):
-        """Class representing the PlateauKit config."""
-
-        path: str = Field(default=None)
-        _data_dir: str = PrivateAttr(
-            default=str(Path(user_data_dir("plateaukit"), "data"))
-        )
-        datasets: Any = Field(default_factory=lambda: defaultdict(dict))
-
-        @validator("path", pre=True, always=True)
-        @classmethod
-        def validate_path(cls, path):
-            if path is None:
-                config_dir = Path(user_config_dir("plateaukit"))
-                if not config_dir.exists():
-                    config_dir.mkdir(parents=True)
-                path = Path(config_dir, "config.json")
-
-            _path = str(Path(path).resolve())
-            return _path
-
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-
-            # Ensure data directory exists
-            Path(self._data_dir).mkdir(parents=True, exist_ok=True)
-
-            # Load config on init
-            if Path(self.path).exists():
-                with open(self.path, "r") as f:
-                    try:
-                        config_content = json.load(f)
-                    except json.JSONDecodeError:
-                        f.seek(0)
-                        if f.read() == "":
-                            config_content = {}
-                        else:
-                            raise
-            else:
-                config_content = {}
-
-            # TODO: fix
-            self.datasets = defaultdict(dict, config_content.get("datasets", {}))
-
-        @property
-        def data_dir(self):
-            return self._data_dir
-
-        def save(self):
-            with open(self.path, "w") as f:
-                data = self.json(
-                    indent=2, exclude_none=True, exclude={"path"}, ensure_ascii=False
-                )
-                # TODO: remove
-                # print("Saved:", data)
-                f.write(data)
-
+    ConfigV1 = Config
 else:
-    from pydantic import BaseModel, Field, PrivateAttr, field_validator
-
-    class ConfigV2(BaseModel):
-        """Class representing the PlateauKit config."""
-
-        path: str = Field(default=None, validate_default=True)
-        _data_dir: str = PrivateAttr(
-            default=str(Path(user_data_dir("plateaukit"), "data"))
-        )
-        datasets: DefaultDict[str, Annotated[dict, Field(default_factory=dict)]] = (
-            Field(default_factory=lambda: defaultdict(dict))
-        )
-
-        @field_validator("path", mode="before")
-        @classmethod
-        def validate_path(cls, path):
-            if path is None:
-                config_dir = Path(user_config_dir("plateaukit"))
-                if not config_dir.exists():
-                    config_dir.mkdir(parents=True)
-                path = Path(config_dir, "config.json")
-
-            _path = str(Path(path).resolve())
-            return _path
-
-        def __init__(self, **kwargs):
-            super().__init__(**kwargs)
-
-            # Ensure data directory exists
-            Path(self._data_dir).mkdir(parents=True, exist_ok=True)
-
-            # Load config on init
-            if Path(self.path).exists():
-                with open(self.path, "r") as f:
-                    try:
-                        config_content = json.load(f)
-                    except json.JSONDecodeError:
-                        f.seek(0)
-                        if f.read() == "":
-                            config_content = {}
-                        else:
-                            raise
-            else:
-                config_content = {}
-
-            # TODO: fix
-            self.datasets = defaultdict(dict, config_content.get("datasets", {}))
-
-        @property
-        def data_dir(self):
-            return self._data_dir
-
-        def save(self):
-            with open(self.path, "w") as f:
-                data = self.model_dump_json(
-                    indent=2, exclude_none=True, exclude={"path"}
-                )
-                # TODO: remove
-                # print("Saved:", data)
-                f.write(data)
-
-
-try:
-    Config = ConfigV2
-except NameError:
-    Config = ConfigV1
+    ConfigV2 = Config

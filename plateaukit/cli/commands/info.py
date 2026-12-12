@@ -13,12 +13,12 @@ def info_cmd(dataset_id):
 
     PLATEAU データセットの情報を表示します。
     """
-    from plateaukit.download import city_list
+    from plateaukit.download.catalog import find_dataset
     from plateaukit.readers.citygml import CityGMLDataset, constants
 
     config = Config()
 
-    remote_info = next(filter(lambda x: x["dataset_id"] == dataset_id, city_list), None)
+    remote_info = find_dataset(dataset_id)
 
     if not remote_info:
         raise click.UsageError(f"Unknown dataset: {dataset_id}")

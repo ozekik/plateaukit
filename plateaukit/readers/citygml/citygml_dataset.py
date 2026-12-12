@@ -1,10 +1,10 @@
-import io
+import posixpath
 import re
 import zipfile
 from os import PathLike
 from pathlib import Path, PurePosixPath
 
-import fsspec
+from .source import archive_codelists, filesystem, local_codelists
 from bidict import bidict
 from lxml import etree
 
@@ -50,6 +50,10 @@ class CityGMLDataset:
 
         pat = re.compile(r".*udx\/([^\/]*?)\/$")
 
+        if self.file_path.is_dir():
+            return {
+                d.name: str(d) for d in (self.file_path / "udx").iterdir() if d.is_dir()
+            }
         with zipfile.ZipFile(self.file_path) as f:
             namelist = f.namelist()
             dirs = {
@@ -68,6 +72,8 @@ class CityGMLDataset:
         if udx_type not in udx_dirs:
             raise RuntimeError(f"Missing udx directory: {udx_type}")
 
+        if self.file_path.is_dir():
+            return sorted(str(p) for p in Path(udx_dirs[udx_type]).glob("*.gml"))
         pat = re.compile(rf".*udx\/{udx_type}\/[^\/]*\.gml$")
         with zipfile.ZipFile(self.file_path) as f:
             namelist = f.namelist()
@@ -84,7 +90,8 @@ class CityGMLDataset:
 
         codelists = self.codelists()
 
-        zip_fs = fsspec.filesystem("zip", fo=str(self.file_path))
+        archive = None if self.file_path.is_dir() else self.file_path
+        zip_fs = filesystem(archive)
 
         try:
             props = []
@@ -102,8 +109,6 @@ class CityGMLDataset:
 
                     tag = f"{{{infile_nsmap['core']}}}cityObjectMember"
                     itertree = etree.iterparse(f, events=("end",), tag=tag)
-                    _, root = next(itertree)
-
                     for _ev, co_root in itertree:
                         it = co_root.iterchildren()
                         city_obj = next(it)
@@ -142,16 +147,15 @@ class CityGMLDataset:
                                     el_key = child.find("./uro:key", infile_nsmap)
                                     key = el_key.text
                                     codelist_path = el_key.attrib.get("codeSpace", None)
-                                    # TODO: Possibly should be PurePosixPath when in zip
-                                    codelist_path = str(
-                                        Path(base_path, codelist_path).resolve()
-                                    )
-                                    # print("codelist_path", codelist_path)
-                                    codelist = codelists.get(codelist_path, None)
-                                    # print("codelist", codelist)
-                                    if codelist:
-                                        key_name = codelist[key]
-                                        prop["name"] = key_name
+                                    if codelist_path:
+                                        path = posixpath.normpath(
+                                            posixpath.join(
+                                                base_path.as_posix(), codelist_path
+                                            )
+                                        )
+                                        label = codelists.get(path, {}).get(key)
+                                        if label:
+                                            prop["name"] = label
 
                             if "name" not in prop:
                                 if qname in constants.tag_display_names:
@@ -167,42 +171,28 @@ class CityGMLDataset:
                                 # logger.debug(f"{prop}")
 
                         # co_root.clear()  # NOTE: Bad performance impact
-                        root.clear()  # NOTE: Unnecessary?
+                        co_root.clear()  # NOTE: Unnecessary?
         finally:
-            zip_fs.close()
+            if archive:
+                zip_fs.close()
 
     def codelists(self):
-        """Get codelists from the dataset."""
-
-        file_path = self.file_path
-
-        codelist_infiles = []
-
-        pat = re.compile(r".*codelists\/.*\.xml$")
-
-        with zipfile.ZipFile(file_path) as f:
-            namelist = f.namelist()
-            codelist_infiles = list(filter(lambda x: pat.match(x), namelist))
-            # NOTE: zipfs requires POSIX path
-            codelist_infiles = [
-                str(PurePosixPath("/", target)) for target in codelist_infiles
-            ]
-
-        zip_fs = fsspec.filesystem("zip", fo=str(file_path))
-
-        codelist_file_map = dict()
-
+        """Load all dataset dictionaries keyed by normalized paths."""
+        archive = None if self.file_path.is_dir() else self.file_path
+        if archive:
+            with zipfile.ZipFile(archive) as z:
+                names = archive_codelists(z.namelist())
+        else:
+            names = local_codelists(self.file_path)
+        fs = filesystem(archive)
+        result = {}
         try:
-            for codelist_infile in codelist_infiles:
-                with zip_fs.open(codelist_infile, "rb") as f:
-                    codelist_file_map[codelist_infile] = io.BytesIO(f.read())
+            for name in names:
+                with fs.open(name, "rb") as stream:
+                    result[Path(name).as_posix() if not archive else name] = (
+                        CodelistParser().parse(stream)
+                    )
         finally:
-            zip_fs.close()
-
-        codelists = {}
-
-        for codelist_infile, file_obj in codelist_file_map.items():
-            parser = CodelistParser()
-            codelists[codelist_infile] = parser.parse(file_obj)
-
-        return codelists
+            if archive:
+                fs.close()
+        return result
