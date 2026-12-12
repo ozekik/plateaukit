@@ -3,30 +3,11 @@ from __future__ import annotations
 import click
 
 from plateaukit.cli.base import cli
+from plateaukit.constants import EXPORT_TYPES
 from plateaukit.core.dataset import load_dataset
 from plateaukit.core.export import ExportOptions, export
-from plateaukit.readers.citygml.source import DatasetSource
 from plateaukit.logger import set_log_level
-
-
-EXPORT_TYPES = (
-    "bldg",
-    "brid",
-    "dem",
-    "fld",
-    "frn",
-    "lsld",
-    "luse",
-    "tran",
-    "urf",
-    "rwy",
-    "trk",
-    "squr",
-    "wtr",
-    "tnm",
-    "htd",
-    "ifld",
-)
+from plateaukit.readers.citygml.source import DatasetSource
 
 
 @cli.command(name="export-cityjson", aliases=["generate-cityjson"])
@@ -56,7 +37,10 @@ EXPORT_TYPES = (
 )
 @click.option("--seq", is_flag=True, default=False, help="Export CityJSONSeq")
 @click.option(
-    "--target-epsg", default=None, help="EPSG code for the output CityJSON file"
+    "--target-epsg",
+    type=int,
+    default=None,
+    help="EPSG code for the output CityJSON file",
 )
 # # @click.option(
 # #     "--precision",
@@ -100,7 +84,7 @@ def export_cityjson_cmd(
         export(
             DatasetSource.direct(infiles),
             outfile,
-            ExportOptions(seq, split, target_epsg),
+            ExportOptions(seq, split, target_epsg, ground=ground),
             cityjson=True,
             lod_mode=lod_mode,
         )
@@ -122,10 +106,17 @@ def export_cityjson_cmd(
 @click.option("--split", default=1)
 @click.option("--altitude", is_flag=True, default=True, help="Include altitude")
 @click.option(
-    "--target-epsg", default=None, help="EPSG code for the output GeoJSON file"
+    "--target-epsg",
+    type=int,
+    default=None,
+    help="EPSG code for the output GeoJSON file",
 )
 @click.option("-v", "verbose", count=True, default=0, help="Verbose")
+@click.option(
+    "--ground", is_flag=True, help="Shift each object's lowest elevation to zero"
+)
 def export_geojson_cmd(
+    ground,
     infiles,
     outfile,
     dataset_id: str,
@@ -157,6 +148,7 @@ def export_geojson_cmd(
         dataset.to_geojson(
             outfile,
             altitude=altitude,
+            ground=ground,
             target_epsg=target_epsg,
             types=types,
             seq=seq,
@@ -166,7 +158,7 @@ def export_geojson_cmd(
         export(
             DatasetSource.direct(infiles),
             outfile,
-            ExportOptions(seq, split, target_epsg),
+            ExportOptions(seq, split, target_epsg, ground=ground),
             altitude=altitude,
         )
 

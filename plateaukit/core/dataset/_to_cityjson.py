@@ -9,7 +9,7 @@ def to_cityjson(
     outfile: str | PathLike,
     *,
     types: list[str] = ["bldg"],
-    object_types=None,  # TODO: Handle this
+    object_types=None,
     lod_mode: Literal["highest", "all", "values"] = "highest",
     lod_values: list[str] | None = None,
     ground: bool = False,
@@ -32,7 +32,15 @@ def to_cityjson(
     export(
         dataset_source(self.dataset_id, types),
         outfile,
-        ExportOptions(seq, split, target_epsg, selection, progress_messages),
+        ExportOptions(
+            seq,
+            split,
+            target_epsg,
+            selection,
+            progress_messages,
+            object_types=object_types,
+            ground=ground,
+        ),
         cityjson=True,
         lod_mode=lod_mode,
         lod_values=lod_values,

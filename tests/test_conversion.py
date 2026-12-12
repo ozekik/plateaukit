@@ -1,0 +1,80 @@
+import json
+
+import pytest
+from pyproj import Transformer
+
+from plateaukit import Dataset
+from plateaukit.readers.citygml.ir_models import (
+    IRCityObject,
+    IRDocument,
+    IRGeometry,
+    IRMetadata,
+)
+from plateaukit.transformers.shift_to_ground import ShiftToGroundTransformer
+from tests.test_parser import document
+
+
+def building(key="a"):
+    return f"""<bldg:Building gml:id="{key}">
+    <bldg:lod0FootPrint><gml:MultiSurface><gml:surfaceMember><gml:Polygon>
+    <gml:exterior><gml:LinearRing><gml:posList>35 139 8 35 140 9 36 139 10 35 139 8</gml:posList></gml:LinearRing></gml:exterior>
+    </gml:Polygon></gml:surfaceMember></gml:MultiSurface></bldg:lod0FootPrint></bldg:Building>"""
+
+
+@pytest.fixture
+def sample(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    folder = tmp_path / "udx" / "bldg"
+    folder.mkdir(parents=True)
+    (folder / "one.gml").write_bytes(document(building(), building("b")).getvalue())
+    monkeypatch.setattr(
+        "plateaukit.core.export.Config",
+        lambda: SimpleNamespace(datasets={"sample": {"citygml": str(tmp_path)}}),
+    )
+    return Dataset("sample"), tmp_path / "out.json"
+
+
+@pytest.mark.parametrize("fmt", ["geojson", "cityjson"])
+@pytest.mark.parametrize(
+    "selection,classes,expected",
+    [
+        ([], None, []),
+        (None, [], []),
+        (["b"], ["Building"], ["b"]),
+        (None, ["Road"], []),
+        (None, None, ["a", "b"]),
+    ],
+)
+def test_filters(sample, fmt, selection, classes, expected):
+    ds, path = sample
+    getattr(ds, "to_" + fmt)(path, selection=selection, object_types=classes)
+    data = json.loads(path.read_bytes())
+    ids = (
+        list(data["CityObjects"])
+        if fmt == "cityjson"
+        else [f["properties"]["gmlId"] for f in data["features"]]
+    )
+    assert ids == expected
+
+
+@pytest.mark.parametrize("epsg", [4326, 3857, 6677, 6697])
+def test_xy(sample, epsg):
+    ds, path = sample
+    ds.to_geojson(path, target_epsg=epsg)
+    point = json.loads(path.read_bytes())["features"][0]["geometry"]["coordinates"][0][
+        0
+    ]
+    assert point == pytest.approx(
+        Transformer.from_crs(6697, epsg, always_xy=True).transform(139, 35, 8), abs=1e-5
+    )
+
+
+def test_ground(sample):
+    ds, path = sample
+    ds.to_cityjson(path, ground=True)
+    assert min(p[2] for p in json.loads(path.read_bytes())["vertices"]) == 0
+    surfaces = [IRGeometry("MultiSurface", "0", [[[(0, 0, z)]]]) for z in [10, -2]]
+    doc = IRDocument(IRMetadata(4326), [IRCityObject("Building", "a", surfaces)])
+    ShiftToGroundTransformer().transform_document(doc)
+    assert [g.boundaries[0][0][0][2] for g in surfaces] == [12, 0]

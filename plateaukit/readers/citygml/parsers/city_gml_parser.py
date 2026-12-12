@@ -72,13 +72,23 @@ class PLATEAUCityGMLParser(CityGMLParser):
     def _members(
         self, infile: BinaryIO, selection: list[str] | None, *, match_building_id: bool
     ) -> Iterator[IRCityObject]:
+        selected = None if selection is None else frozenset(selection)
+        if selected == frozenset():
+            return
         parser = self._object_parser(infile)
+        id_tag = f"{{{parser.nsmap['gml']}}}id"
         tag = f"{{{parser.nsmap['core']}}}cityObjectMember"
         try:
             for _, member in etree.iterparse(infile, events=("end",), tag=tag):
                 try:
                     element = next(member.iterchildren(tag=etree.Element), None)
                     if element is None:
+                        continue
+                    if (
+                        selected is not None
+                        and not match_building_id
+                        and element.get(id_tag) not in selected
+                    ):
                         continue
                     obj = parser.parse(element)
                 except Exception as exc:  # noqa: BLE001 - isolate failures to one CityGML member
@@ -93,11 +103,11 @@ class PLATEAUCityGMLParser(CityGMLParser):
                         del member.getparent()[0]
 
                 if (
-                    selection
-                    and obj.id not in selection
+                    selected is not None
+                    and obj.id not in selected
                     and (
                         not match_building_id
-                        or (obj.attributes or {}).get("building_id") not in selection
+                        or (obj.attributes or {}).get("building_id") not in selected
                     )
                 ):
                     continue

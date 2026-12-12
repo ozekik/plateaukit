@@ -1,9 +1,17 @@
+from functools import lru_cache
 from typing import Any
 
 from geojson import Feature, FeatureCollection, GeometryCollection, Polygon
+from pyproj import CRS
 
 from plateaukit.readers.citygml.ir_models import IRDocument
 from plateaukit.utils import dict_key_to_camel_case
+
+
+@lru_cache(maxsize=32)
+def _north_first(epsg):
+    """Internal coordinates follow CRS axes. GeoJSON always uses x, y."""
+    return CRS.from_epsg(epsg).axis_info[0].direction in ("north", "south")
 
 
 class FeatureGenerator:
@@ -34,6 +42,14 @@ class FeatureGenerator:
         document: IRDocument,
     ):
 
+        swap = _north_first(document.metadata.epsg if document.metadata else 4326)
+
+        def position(point):
+            x, y, z = point
+            if swap:
+                x, y = y, x
+            return [x, y, z] if self.altitude else [x, y]
+
         for obj in document.city_objects:
             geom = min(
                 (g for g in obj.geometry if g.boundaries),
@@ -45,12 +61,7 @@ class FeatureGenerator:
 
             surfaces = geom.boundaries[0] if geom.type == "Solid" else geom.boundaries
             polygons = [
-                Polygon(
-                    [
-                        [[y, x, z] if self.altitude else [y, x] for x, y, z in ring]
-                        for ring in surface
-                    ]
-                )
+                Polygon([[position(point) for point in ring] for ring in surface])
                 for surface in surfaces
             ]
 

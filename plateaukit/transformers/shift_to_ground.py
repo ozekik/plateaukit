@@ -1,79 +1,32 @@
+"""Translate each selected object's geometry by its common lowest elevation."""
+
 from plateaukit.readers.citygml.ir_models import IRDocument
 
 from .geometry import GeometryTransformer
 
 
+def _heights(node):
+    if node and isinstance(node[0], (float, int)):
+        yield node[2]
+    else:
+        for item in node:
+            yield from _heights(item)
+
+
+def _shift(node, offset):
+    if node and isinstance(node[0], (float, int)):
+        return node[0], node[1], node[2] - offset
+    return [_shift(item, offset) for item in node]
+
+
 class ShiftToGroundTransformer(GeometryTransformer):
-    def _get_nesting_level(self, boundaries: list | None):
-        if isinstance(boundaries, list):
-            return 1 + max([self._get_nesting_level(x) for x in boundaries])
-        else:
-            return 0
-
-    def _get_min_z(self, boundaries: list):
-        level = self._get_nesting_level(boundaries)
-
-        # Nest level 3
-        if level == 3:
-            min_z = min(
-                [
-                    min([min([point[2] for point in region]) for region in surface])
-                    for surface in boundaries
-                ]
-            )
-        # Nest level 4
-        elif level == 4:
-            min_z = min(
-                [
-                    min(
-                        [
-                            min([min([point[2] for point in shell]) for shell in solid])
-                            for solid in surface
-                        ]
-                    )
-                    for surface in boundaries
-                ]
-            )
-        else:
-            raise NotImplementedError()
-
-        return min_z
-
-    def _shift_boundaries_to_ground(self, boundaries: list, min_z: float):
-        level = self._get_nesting_level(boundaries)
-
-        # Nest level 3
-        if level == 3:
-            boundaries = [
-                [
-                    [(point[0], point[1], point[2] - min_z) for point in region]
-                    for region in surface
-                ]
-                for surface in boundaries
-            ]
-        # Nest level 4
-        elif level == 4:
-            boundaries = [
-                [
-                    [
-                        [(point[0], point[1], point[2] - min_z) for point in shell]
-                        for shell in solid
-                    ]
-                    for solid in surface
-                ]
-                for surface in boundaries
-            ]
-
-        return boundaries
-
     def transform_document(self, document: IRDocument):
-        for city_object in document.city_objects:
-            min_z = 0xFFFF
-
-            for geometry in city_object.geometry:
-                min_z = min(min_z, self._get_min_z(geometry.boundaries))
-                geometry.boundaries = self._shift_boundaries_to_ground(
-                    geometry.boundaries, min_z
-                )
-
+        for obj in document.city_objects:
+            minimum = min(
+                (z for geom in obj.geometry for z in _heights(geom.boundaries)),
+                default=0,
+            )
+            if minimum:
+                for geom in obj.geometry:
+                    geom.boundaries = _shift(geom.boundaries, minimum)
         return document

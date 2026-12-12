@@ -10,7 +10,7 @@ def to_geojson(
     altitude: bool = True,
     types: list[str] = ["bldg"],
     # group_by_type: bool = True,
-    object_types=None,  # TODO: Handle this
+    object_types=None,
     include_object_type: bool = True,
     ground: bool = False,
     seq=False,
@@ -32,7 +32,15 @@ def to_geojson(
     export(
         dataset_source(self.dataset_id, types),
         outfile,
-        ExportOptions(seq, split, target_epsg, selection, progress_messages),
+        ExportOptions(
+            seq,
+            split,
+            target_epsg,
+            selection,
+            progress_messages,
+            object_types=object_types,
+            ground=ground,
+        ),
         altitude=altitude,
         include_object_type=include_object_type,
     )
@@ -59,6 +67,10 @@ def dem_to_geojson(
         seq: Export GeoJSONSeq.
         **kwargs: Keyword arguments for the generator.
     """
+    if target_reduction is not None:
+        raise NotImplementedError(
+            "DEM simplification with target_reduction is not supported"
+        )
     export(
         dataset_source(self.dataset_id, ["dem"]),
         outfile,

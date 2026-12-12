@@ -86,3 +86,23 @@ prefectures = [
     "鹿児島県",
     "沖縄県",
 ]
+
+EXPORT_TYPES = (
+    "bldg",
+    "brid",
+    "dem",
+    "fld",
+    "frn",
+    "lsld",
+    "luse",
+    "tran",
+    "urf",
+    "rwy",
+    "trk",
+    "squr",
+    "wtr",
+    "veg",
+    "tnm",
+    "htd",
+    "ifld",
+)
