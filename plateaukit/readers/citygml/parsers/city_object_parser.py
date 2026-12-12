@@ -11,6 +11,18 @@ from plateaukit.readers.citygml.parsers.xml_models.city_object import CityObject
 
 # CityGML element name -> CityJSON object type and intermediate model.
 OBJECT_TYPES = {
+    f"{{{default_nsmap['bldg']}}}BuildingPart": ("BuildingPart", Building),
+    f"{{{default_nsmap['frn']}}}CityFurniture": ("CityFurniture", IRCityObject),
+    f"{{{default_nsmap['veg']}}}SolitaryVegetationObject": (
+        "SolitaryVegetationObject",
+        IRCityObject,
+    ),
+    f"{{{default_nsmap['veg']}}}PlantCover": ("PlantCover", IRCityObject),
+    f"{{{default_nsmap['tran']}}}TrafficArea": ("GenericCityObject", IRCityObject),
+    f"{{{default_nsmap['tran']}}}AuxiliaryTrafficArea": (
+        "GenericCityObject",
+        IRCityObject,
+    ),
     f"{{{default_nsmap['bldg']}}}Building": ("Building", Building),
     f"{{{default_nsmap['tran']}}}Road": ("Road", IRCityObject),
     f"{{{default_nsmap['brid']}}}Bridge": ("Bridge", IRCityObject),
@@ -56,23 +68,29 @@ class PLATEAUCityObjectParser(CityObjectParser):
         kind, model = definition
         xml = CityObjectXML(element, nsmap=self.nsmap, codelist_map=self.codelist_map)
         object_id = xml.get_gml_id()
-        attributes = {}
-        if kind == "Building":
+        if kind in {"Building", "BuildingPart"}:
             attributes = extractors.building_attributes(xml)
+            parts = extractors.child_attributes(xml, ("bldg:consistsOfBuildingPart",))
+            if parts:
+                attributes["building_parts"] = parts
         elif kind == "Bridge":
             attributes = {"_gml_id": object_id}
-
-        elif kind in {
-            "LandUse",
-            "WaterBody",
-            "GenericCityObject",
-            "Railway",
-            "TransportSquare",
-        }:
+        elif kind == "TINRelief":
+            attributes = {}
+        else:
             attributes = extractors.feature_attributes(xml)
             if kind == "GenericCityObject":
                 attributes["object_type"] = etree.QName(element).localname
+            if etree.QName(element).namespace == self.nsmap["tran"]:
+                areas = extractors.child_attributes(
+                    xml, ("tran:trafficArea", "tran:auxiliaryTrafficArea")
+                )
+                if areas:
+                    attributes["traffic_areas"] = areas
 
+        risks = extractors.disaster_risks(xml)
+        if risks:
+            attributes["disaster_risks"] = risks
         clouds = extractors.point_clouds(xml)
         if clouds:
             attributes["point_clouds"] = clouds

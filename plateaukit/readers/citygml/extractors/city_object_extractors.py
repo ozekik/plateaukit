@@ -193,10 +193,43 @@ def feature_attributes(xml: CityObjectXML) -> dict:
     result = {}
     for child in xml.tree.iterchildren(tag=etree.Element):
         name = etree.QName(child).localname
-        if name in {"name", "class", "function", "usage", "prefecture", "city"}:
+        if name in {
+            "name",
+            "class",
+            "function",
+            "usage",
+            "prefecture",
+            "city",
+            "species",
+            "surfaceMaterial",
+            "validFrom",
+            "validTo",
+            "custodian",
+            "areaClassification",
+            "notificationNumber",
+            "finalNotificationDate",
+            "finalNotificationNumber",
+            "specificUsage",
+            "height",
+            "averageHeight",
+            "trunkDiameter",
+            "crownDiameter",
+            "area",
+        }:
             value = xml.value(child)
-            if value is not None:
-                result[name] = value
+            if value is None and child.get("codeSpace"):
+                value = child.text
+            if value and name in {
+                "height",
+                "averageHeight",
+                "trunkDiameter",
+                "crownDiameter",
+                "area",
+            }:
+                value = _parse_float(value)
+            if value is not None and value != "0001-01-01":
+                key = "".join("_" + c.lower() if c.isupper() else c for c in name)
+                result[key] = value
     risks = get_river_flooding_risks(xml, include_rank=True)
     if risks:
         result["river_flooding_risk"] = risks
@@ -229,3 +262,49 @@ def point_clouds(xml: CityObjectXML) -> list[dict]:
             data.setdefault("pointFileSrsName", "EPSG:6697")
         clouds.append(data)
     return clouds
+
+
+def child_attributes(xml: CityObjectXML, paths: tuple[str, ...]) -> list[dict]:
+    result = []
+    for path in paths:
+        for child in xml.iterfind(path + "/*", xml.nsmap):
+            wrapped = CityObjectXML(
+                child, nsmap=xml.nsmap, codelist_map=xml.codelist_map
+            )
+            kind = etree.QName(child).localname
+            attributes = (
+                building_attributes(wrapped)
+                if kind == "BuildingPart"
+                else feature_attributes(wrapped)
+            )
+            result.append(
+                {
+                    "id": child.get(f"{{{xml.nsmap['gml']}}}id"),
+                    "type": kind,
+                    **attributes,
+                }
+            )
+    return result
+
+
+def disaster_risks(xml: CityObjectXML) -> list[dict]:
+    """Keep all scenarios, including repeated descriptions at different scales."""
+    result = []
+    for wrapper in xml.tree.iterchildren(tag=etree.Element):
+        if not wrapper.tag.endswith(("DisasterRiskAttribute", "floodingRiskAttribute")):
+            continue
+        for hazard in wrapper.iterchildren(tag=etree.Element):
+            kind = etree.QName(hazard).localname
+            if not kind.endswith("RiskAttribute"):
+                continue
+            risk = {"type": kind}
+            for attr in hazard.iterchildren(tag=etree.Element):
+                key = etree.QName(attr).localname
+                value = xml.value(attr)
+                if value is None and attr.get("codeSpace"):
+                    value = attr.text
+                if key in {"depth", "duration"} and value:
+                    value = _parse_float(value)
+                risk[key] = value
+            result.append(risk)
+    return result

@@ -11,6 +11,13 @@ from plateaukit.utils import dict_key_to_camel_case
 #     lod: str | None = None
 
 
+def _semantics(geometry):
+    semantics = geometry.semantics
+    if semantics and any(not s["type"].startswith("+") for s in semantics["surfaces"]):
+        return {"semantics": semantics}
+    return {}
+
+
 class CityJSONWriter:
     def _get_indexed_boundaries(self, geometry: IRGeometry, vertices_map: VerticesMap):
         """Get indexed boundaries from geometry."""
@@ -170,6 +177,7 @@ class CityJSONWriter:
                                     "type": indexed_geometry.type,
                                     "lod": indexed_geometry.lod,
                                     "boundaries": indexed_geometry.boundaries,
+                                    **_semantics(indexed_geometry),
                                 }
                                 for indexed_geometry in indexed_geometries
                             ],
@@ -207,6 +215,7 @@ class CityJSONWriter:
                                     "type": indexed_geometry.type,
                                     "lod": indexed_geometry.lod,
                                     "boundaries": indexed_geometry.boundaries,
+                                    **_semantics(indexed_geometry),
                                 }
                                 for indexed_geometry in indexed_geometries
                             ],

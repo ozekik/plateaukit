@@ -12,6 +12,7 @@ from plateaukit.readers.citygml.parsers.city_object_parser import (
     PLATEAUCityObjectParser,
 )
 from plateaukit.readers.citygml.parsers.codelist_parser import Codelists
+from plateaukit.readers.citygml.report import ConversionReport
 
 
 class CityGMLParser:
@@ -26,6 +27,8 @@ class PLATEAUCityGMLParser(CityGMLParser):
         target_epsg: int = 4326,
         codelist_file_map: dict[str, BinaryIO] | None = None,
     ):
+        self.report = ConversionReport()
+        self.strict = False
         self.target_epsg = target_epsg
         self.codelist_file_map = codelist_file_map
         self._codelists = Codelists(files=codelist_file_map)
@@ -78,23 +81,44 @@ class PLATEAUCityGMLParser(CityGMLParser):
         parser = self._object_parser(infile)
         id_tag = f"{{{parser.nsmap['gml']}}}id"
         tag = f"{{{parser.nsmap['core']}}}cityObjectMember"
+        triangle = f"{{{default_nsmap['gml']}}}Triangle"
+        triangle_error = None
         try:
-            for _, member in etree.iterparse(infile, events=("end",), tag=tag):
+            for _, member in etree.iterparse(
+                infile, events=("end",), tag=(tag, triangle)
+            ):
+                if member.tag == triangle:
+                    try:
+                        parser.geometry_parser.consume_triangle(member)
+                    except (ValueError, TypeError, ArithmeticError) as exc:
+                        triangle_error = str(exc)
+                    continue
+                self.report.read += 1
+                key = None
                 try:
                     element = next(member.iterchildren(tag=etree.Element), None)
                     if element is None:
-                        continue
+                        raise ValueError("Empty cityObjectMember")
+                    key = element.get(id_tag)
                     if (
                         selected is not None
                         and not match_building_id
-                        and element.get(id_tag) not in selected
+                        and key not in selected
                     ):
                         continue
+                    if triangle_error is not None:
+                        raise ValueError(triangle_error)
                     obj = parser.parse(element)
-                except Exception as exc:  # noqa: BLE001 - isolate failures to one CityGML member
-                    warnings.warn(str(exc), stacklevel=2)
+                except Exception as exc:
+                    self.report.failed += 1
+                    message = f"{getattr(infile, 'name', '<stream>')} [{key or 'unknown ID'}] {exc}"
+                    if self.strict:
+                        raise ValueError(message) from exc
+                    warnings.warn(message, stacklevel=2)
                     continue
                 finally:
+                    triangle_error = None
+                    parser.geometry_parser.reset_triangles()
                     # Keeping a descendant alive during clear() forces lxml to
                     # detach its entire subtree, especially costly on large TINs.
                     element = None

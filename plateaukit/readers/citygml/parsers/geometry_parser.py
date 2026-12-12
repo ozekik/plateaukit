@@ -45,6 +45,36 @@ class GeometryParser:
     ):
         self.transformer = transformer
         self.maplibre = maplibre
+        self._triangles: dict[etree._Element, list[Surface]] = {}
+
+    def consume_triangle(self, element: etree._Element) -> None:
+        """Keep only parsed rings until the enclosing TIN member is emitted."""
+        tin = next(element.iterancestors(f"{{{default_nsmap['dem']}}}tin"), None)
+        if tin is None:
+            return
+        surfaces = self._triangles.setdefault(tin, [])
+        try:
+            pos = element.find("gml:exterior/gml:LinearRing/gml:posList", default_nsmap)
+            if pos is not None and pos.text:
+                ring = self._coordinates(pos.text)
+                if ring:
+                    surfaces.append([ring])
+        finally:
+            element.clear()
+            while element.getprevious() is not None:
+                del element.getparent()[0]
+
+    def reset_triangles(self) -> None:
+        self._triangles.clear()
+
+    def _coordinates(self, text: str) -> list[Point]:
+        values = map(float, text.split())
+        points = list(zip(values, values, values, strict=True))
+        if self.transformer and points:
+            points = list(self.transformer.itransform(points))
+            if self.maplibre:
+                points = self._adjust_mercator_to_maplibre(points)
+        return points
 
     def _transform(
         self,
@@ -97,12 +127,7 @@ class GeometryParser:
                 for result in polygon.iterfind(ring_path, default_nsmap):
                     if not result.text:
                         continue
-                    values = map(float, result.text.split())
-                    ring = list(zip(values, values, values, strict=True))
-                    if self.transformer and ring:
-                        ring = list(self.transformer.itransform(ring))
-                        if self.maplibre:
-                            ring = self._adjust_mercator_to_maplibre(ring)
+                    ring = self._coordinates(result.text)
                     if ring:
                         surface.append(ring)
                 if not surface:
@@ -113,7 +138,9 @@ class GeometryParser:
 
     def _geometry(self, element: etree._Element, prop: str) -> IRGeometry:
         if prop == "tin":
-            boundaries = self.extract_chunked_poslists(element, type="Triangle")
+            boundaries = self._triangles.pop(element, None)
+            if boundaries is None:
+                boundaries = self.extract_chunked_poslists(element, type="Triangle")
             kind, lod = "CompositeSurface", "1"
         else:
             surfaces = self.extract_chunked_poslists(element)
@@ -145,17 +172,93 @@ class GeometryParser:
                     geometries.append(geometry)
 
         if ns in (default_nsmap["bldg"], default_nsmap["brid"]):
-            for bound in root.iterfind(f"{{{ns}}}boundedBy"):
-                for prop in (
-                    "lod2MultiSurface",
-                    "lod3MultiSurface",
-                    "lod4MultiSurface",
-                ):
-                    element = bound.find(f".//{{{ns}}}{prop}")
-                    if element is not None:
-                        geometries.append(self._geometry(element, prop))
+            boundaries = root.iterfind(f"{{{ns}}}boundedBy/*")
+            geometries.extend(self._thematic_surfaces(boundaries, ns))
+            parts = root.iterfind(
+                "bldg:consistsOfBuildingPart/bldg:BuildingPart", default_nsmap
+            )
+            for part in parts:
+                geometries.extend(self.parse(part))
+        elif ns == default_nsmap["tran"]:
+            # Road surfaces often reference the geometry stored on traffic areas.
+            areas = root.iterchildren(
+                f"{{{ns}}}trafficArea", f"{{{ns}}}auxiliaryTrafficArea"
+            )
+            children = (
+                child
+                for area in areas
+                for child in area.iterchildren(tag=etree.Element)
+            )
+            for geom in self._thematic_surfaces(children, ns):
+                if not any(existing.lod == geom.lod for existing in geometries):
+                    geometries.append(geom)
+        elif ns in (default_nsmap["frn"], default_nsmap["veg"]):
+            geometries.extend(self._feature_geometry(root))
         if ns == default_nsmap["dem"]:
             path = "dem:reliefComponent/dem:TINRelief/dem:tin"
             for element in root.iterfind(path, default_nsmap):
                 geometries.append(self._geometry(element, "tin"))
         return geometries
+
+    def _thematic_surfaces(self, features, ns: str) -> list[IRGeometry]:
+        """Group wall, roof and traffic areas by LOD without duplicating xlink shells."""
+        by_lod = {}
+        for feature in features:
+            kind = etree.QName(feature).localname
+            for element in feature.iterchildren(tag=etree.Element):
+                prop = etree.QName(element)
+                if prop.namespace != ns or prop.localname not in SURFACE_PROPERTIES:
+                    continue
+                surfaces = self.extract_chunked_poslists(element)
+                if not surfaces:
+                    continue
+                lod = prop.localname[3]
+                if lod not in by_lod:
+                    by_lod[lod] = IRGeometry(
+                        "MultiSurface", lod, [], {"surfaces": [], "values": []}
+                    )
+                geom = by_lod[lod]
+                geom.boundaries.extend(surfaces)
+                semantics = geom.semantics
+                label = {"type": kind}
+                if label not in semantics["surfaces"]:
+                    semantics["surfaces"].append(label)
+                index = semantics["surfaces"].index(label)
+                semantics["values"].extend([index] * len(surfaces))
+        return list(by_lod.values())
+
+    def _feature_geometry(self, root):
+        """City furniture and vegetation carry point, curve or solid geometry."""
+        properties = list(root.iterchildren(tag=etree.Element))
+        properties.extend(root.iterfind("./*/{*}DmGeometricAttribute/{*}lod0Geometry"))
+        for prop in properties:
+            name = etree.QName(prop).localname
+            if not (name.startswith("lod") and name[3:4].isdigit()):
+                continue
+            lod = name[3]
+            solids = list(prop.iterfind(".//gml:Solid", default_nsmap))
+            if solids:
+                for solid in solids:
+                    surfaces = self.extract_chunked_poslists(solid)
+                    if surfaces:
+                        yield IRGeometry("Solid", lod, [surfaces])
+                continue
+            surfaces = self.extract_chunked_poslists(prop)
+            if surfaces:
+                yield IRGeometry("MultiSurface", lod, surfaces)
+                continue
+            points = [
+                point
+                for pos in prop.iterfind(".//gml:Point/gml:pos", default_nsmap)
+                if pos.text
+                for point in self._coordinates(pos.text)
+            ]
+            if points:
+                yield IRGeometry("MultiPoint", lod, points)
+            lines = [
+                self._coordinates(pos.text)
+                for pos in prop.iterfind(".//gml:LineString/gml:posList", default_nsmap)
+                if pos.text
+            ]
+            if lines:
+                yield IRGeometry("MultiLineString", lod, lines)

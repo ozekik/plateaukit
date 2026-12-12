@@ -1,7 +1,14 @@
 from functools import lru_cache
 from typing import Any
 
-from geojson import Feature, FeatureCollection, GeometryCollection, Polygon
+from geojson import (
+    Feature,
+    FeatureCollection,
+    GeometryCollection,
+    MultiLineString,
+    MultiPoint,
+    Polygon,
+)
 from pyproj import CRS
 
 from plateaukit.readers.citygml.ir_models import IRDocument
@@ -51,19 +58,30 @@ class FeatureGenerator:
             return [x, y, z] if self.altitude else [x, y]
 
         for obj in document.city_objects:
-            geom = min(
-                (g for g in obj.geometry if g.boundaries),
-                key=lambda g: g.lod,
-                default=None,
-            )
-            if geom is None:
+            geometries = [g for g in obj.geometry if g.boundaries]
+            if not geometries:
                 continue
-
-            surfaces = geom.boundaries[0] if geom.type == "Solid" else geom.boundaries
-            polygons = [
-                Polygon([[position(point) for point in ring] for ring in surface])
-                for surface in surfaces
-            ]
+            lod = min(g.lod for g in geometries)
+            polygons = []
+            for geom in geometries:
+                if geom.lod != lod:
+                    continue
+                if geom.type == "MultiPoint":
+                    polygons.append(MultiPoint([position(p) for p in geom.boundaries]))
+                elif geom.type == "MultiLineString":
+                    polygons.append(
+                        MultiLineString(
+                            [[position(p) for p in line] for line in geom.boundaries]
+                        )
+                    )
+                else:
+                    surfaces = (
+                        geom.boundaries[0] if geom.type == "Solid" else geom.boundaries
+                    )
+                    polygons.extend(
+                        Polygon([[position(p) for p in ring] for ring in surface])
+                        for surface in surfaces
+                    )
 
             properties = dict(obj.attributes) if obj.attributes else {}
 
