@@ -139,3 +139,13 @@ def test_missing_prebuild_guidance(registry):
     registry["one"]["citygml"] = "source.zip"
     with pytest.raises(RuntimeError, match="plateaukit prebuild"):
         Dataset("one").get_area()
+
+
+def test_notebook_layer_summary():
+    from plateaukit.core.area._display import _view
+
+    area = Area({"<road>": layer("a")})
+    html = area._repr_html_()
+    assert "&lt;road&gt;" in html and "<road>" not in html and "4326" in html
+    with pytest.raises(ValueError, match="empty area"):
+        _view(area.gdf.iloc[:0])

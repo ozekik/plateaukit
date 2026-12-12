@@ -47,6 +47,26 @@ class Area:
     def __repr__(self) -> str:
         return "Area()"
 
+    def _repr_html_(self) -> str:
+        """Show an inexpensive layer summary without constructing a map."""
+        from html import escape
+
+        rows = []
+        for name, layer in self.layers.items():
+            frame = getattr(layer, "gdf", None)
+            count = f"{len(frame):,}" if frame is not None else "–"
+            crs = getattr(frame, "crs", None)
+            label = escape(name)
+            if name == self.base_layer_name:
+                label = f"<strong>{label}</strong>"
+            rows.append(
+                f"<tr><th>{label}</th><td>{count}</td><td>{escape(str(crs or '–'))}</td></tr>"
+            )
+        return (
+            "<table><caption>Area</caption><thead><tr><th>Layer</th><th>Features</th><th>CRS</th>"
+            "</tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+        )
+
     @property
     def gdf(self):
         if not isinstance(self.base_layer, GeoDataFrameLayer):

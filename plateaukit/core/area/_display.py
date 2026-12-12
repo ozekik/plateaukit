@@ -9,6 +9,10 @@ def is_colab():
 
 
 def _view(frame):
+    if frame.empty:
+        raise ValueError(
+            "Cannot display an empty area. Check your selection or bounds."
+        )
     from pydeck.data_utils import compute_view
 
     x0, y0, x1, y1 = frame.total_bounds
