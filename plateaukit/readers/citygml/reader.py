@@ -1,26 +1,24 @@
 import io
 import math
 import os.path
-import re
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from zipfile import ZipFile, is_zipfile
-
-import fsspec
+from pathlib import Path
+from zipfile import ZipFile
 
 from plateaukit import utils
 from plateaukit.readers.citygml import PLATEAUCityGMLParser
 
 # from plateaukit.utils import dict_key_to_camel_case
 from .ir_models import IRDocument, IRMetadata
+from .source import DatasetSource, archive_codelists, filesystem
 
 
 class Readable:
-    def __init__(self, files, *args, reader_cls, transformers=[], **kwargs):
+    def __init__(self, files, *args, reader_cls, transformers=None, **kwargs):
         self.reader_cls = reader_cls
         self.reader = reader_cls()
         self.files = files
-        self.transformers = transformers
+        self.transformers = list(transformers or ())
         self.args = args
         self.kwargs = kwargs
 
@@ -41,6 +39,7 @@ class Readable:
                 files,
                 *self.args,
                 reader_cls=self.reader_cls,
+                transformers=self.transformers,
                 **self.kwargs,
             )
             for files in utils.chunker(self.files, group_size)
@@ -61,7 +60,7 @@ class CityGMLReader:
         self.concurrent_status = concurrent_status
 
     def _make_codelist_file_map(self, codelist_infiles, base_path, *, zip_fs=None):
-        _open = zip_fs.open if zip_fs else open
+        _open = zip_fs.open
 
         codelist_file_map = dict()
 
@@ -84,23 +83,12 @@ class CityGMLReader:
     ):
         """Return a Readable object for the given files."""
 
-        if not codelist_infiles:
-            # Codelists
-            codelist_infiles = []
-            pat = re.compile(r".*codelists\/.*\.xml$")
-
-            if zipfile and is_zipfile(zipfile):
-                with ZipFile(zipfile) as f:
-                    namelist = f.namelist()
-                    codelist_infiles = list(filter(lambda x: pat.match(x), namelist))
-                    # NOTE: zipfs requires POSIX path
-                    codelist_infiles = [
-                        str(PurePosixPath("/", target)) for target in codelist_infiles
-                    ]
+        if codelist_infiles is None:
+            if zipfile:
+                with ZipFile(zipfile) as archive:
+                    codelist_infiles = archive_codelists(archive.namelist())
             else:
-                # TODO: Test support for non-zip codelists
-                raise NotImplementedError()
-                # codelist_infiles += [str(Path(file_path, "codelists", "*.xml"))]
+                codelist_infiles = DatasetSource.direct(infiles).codelists
 
         return Readable(
             infiles,
@@ -121,29 +109,14 @@ class CityGMLReader:
         target_epsg=4326,  # NOTE: Default to WGS84
         selection: list[str] | None = None,
     ):
-        if zipfile is not None:
-            zip_fs = fsspec.filesystem("zip", fo=str(zipfile))
-        else:
-            zip_fs = None
-
-        if not codelist_infiles:
-            # Codelists
-            codelist_infiles = []
-            pat = re.compile(r".*codelists\/.*\.xml$")
-
-            if zipfile and is_zipfile(zipfile):
-                with ZipFile(zipfile) as f:
-                    namelist = f.namelist()
-                    codelist_infiles = list(filter(lambda x: pat.match(x), namelist))
-                    # NOTE: zipfs requires POSIX path
-                    codelist_infiles = [
-                        str(PurePosixPath("/", target)) for target in codelist_infiles
-                    ]
+        if codelist_infiles is None:
+            if zipfile:
+                with ZipFile(zipfile) as archive:
+                    codelist_infiles = archive_codelists(archive.namelist())
             else:
-                # TODO: Test support for non-zip codelists
-                raise NotImplementedError()
-                # codelist_infiles += [str(Path(file_path, "codelists", "*.xml"))]
+                codelist_infiles = DatasetSource.direct(infiles).codelists
 
+        zip_fs = filesystem(zipfile)
         try:
             # Load codelists
             codelist_file_map = {}
@@ -158,7 +131,7 @@ class CityGMLReader:
                 target_epsg=target_epsg, codelist_file_map=codelist_file_map
             )
 
-            _open = zip_fs.open if zip_fs else open
+            _open = zip_fs.open
 
             city_objects = []
             for i, infile in enumerate(infiles):
@@ -176,7 +149,7 @@ class CityGMLReader:
 
                         city_objects.append(city_obj)
         finally:
-            if zip_fs:
+            if zipfile:
                 zip_fs.close()
 
         return IRDocument(
