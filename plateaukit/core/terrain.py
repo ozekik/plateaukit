@@ -96,3 +96,9 @@ class Terrain:
         frame = candidates.iloc[indices].copy()
         frame.geometry = triangles
         return Terrain(frame, dataset_id=self.dataset_id)
+
+    def show(self, *, mode="virtual", theme="light"):
+        """Display just the terrain in CityView."""
+        from plateaukit.core.widgets.cityview_widget import show_terrain
+
+        return show_terrain(self, mode=mode, theme=theme)
