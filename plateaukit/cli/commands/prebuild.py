@@ -30,7 +30,7 @@ from plateaukit.prebuild import prebuild
     multiple=True,
 )
 @click.option(
-    "--split", default=10, help="Split the output into specified number of files."
+    "--split", default=10, help="Number of intermediate parts for non-DEM layers."
 )
 @click.option("-v", "verbose", count=True, default=0, help="Verbose")
 def prebuild_cmd(dataset_id: str, format, types: list[str], split: int, verbose: int):
