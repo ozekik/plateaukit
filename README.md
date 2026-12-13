@@ -67,7 +67,7 @@ PlateauKit + PlateauLab を開発の一部などでお使いいただいてい�
 - [x] [ipydeck](https://github.com/ozekik/ipydeck)対応
 - [x] JupyterLiteサポート
 - [x] LOD2サポート
-- [ ] 標高データのサポート・可視化
+- [x] 標高データのサポート・可視化
 - [ ] 軽量版データセットの提供
 - [ ] テストの拡充
 - [ ] 変換の高速化
