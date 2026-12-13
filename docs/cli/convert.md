@@ -4,6 +4,8 @@
 
 `plateaukit export-geojson` コマンドを使用して、PLATEAU の CityGML ファイルを <a href="https://gis-oer.github.io/gitbook/book/materials/web_gis/GeoJSON/GeoJSON.html" target="_blank">GeoJSON</a> ファイルに変換することができます。
 
+`--ground` オプションを指定すると、地物ごとに最も低い点の標高が 0 になるように高さを調整します。
+
 !!! note ""
     生成したGeoJSONファイルは [geojson.io](https://geojson.io/) や[地理院地図 (電子国土Web)](https://maps.gsi.go.jp/) などにドラッグ&ドロップしてプレビューできます。
 
@@ -56,6 +58,8 @@ plateaukit export-geojson --dataset plateau-13101-chiyoda-ku-2023 -t bldg /tmp/c
 ## CityJSON形式でエクスポート
 
 `plateaukit export-cityjson` コマンドを使用して、PLATEAU の CityGML ファイルを <a href="https://www.cityjson.org/" target="_blank">CityJSON</a> ファイルに変換することができます。(現在 LOD1, LOD2 をサポート)
+
+`--ground` オプションを指定すると、地物ごとに最も低い点の標高が 0 になるように高さを調整します。
 
 !!! note ""
     生成したCityJSONファイルは [CityJSON Ninja](https://ninja.cityjson.org/) などでプレビューできます。
