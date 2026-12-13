@@ -41,6 +41,25 @@ def _covered(path):
     return "bbox" in geo.get("columns", {}).get(primary, {}).get("covering", {})
 
 
+def read_terrain(record, dataset_id, bbox=None):
+    """Keep DEM paths separate from the ordinary feature-layer registry."""
+    from plateaukit.core.terrain import Terrain, _bounds
+
+    path = record.get("dem")
+    if not path:
+        raise RuntimeError(
+            f"No prebuilt terrain. Run `plateaukit prebuild {dataset_id} -t dem` first."
+        )
+    _check_version(record, "dem")
+    options = {}
+    if bbox is not None:
+        bbox = _bounds(bbox)
+        if _covered(path):
+            options["bbox"] = bbox
+    terrain = Terrain(gpd.read_parquet(path, **options), dataset_id=dataset_id)
+    return terrain if bbox is None else terrain.clip(bbox)
+
+
 def read_candidates(record, object_types, bbox):
     """Prefilter large covered layers on disk. Exact intersection follows in Area."""
     paths = _paths(record, object_types)

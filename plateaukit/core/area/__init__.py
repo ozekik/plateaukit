@@ -1,3 +1,4 @@
+from functools import cached_property
 from os import PathLike
 from typing import Literal, TextIO
 
@@ -43,6 +44,22 @@ class Area:
         self.base_layer_name = base_layer_name
 
         self._datasets: list[str] | None = None
+        self._terrain_bbox: tuple[float, ...] | None = None
+
+    @cached_property
+    def terrain(self):
+        """Load terrain on demand for a single dataset and its requested bbox.
+
+        Polygon selections use the bounding rectangle, not a polygon mask.
+        This is independent of the extent of the selected building footprints.
+        """
+        from plateaukit.core.dataset import Dataset
+
+        if not self._datasets or len(self._datasets) != 1:
+            raise ValueError("Terrain requires an area from a single dataset")
+        if self._terrain_bbox == ():
+            raise ValueError("Terrain requires a non-empty selection extent")
+        return Dataset(self._datasets[0]).get_terrain(self._terrain_bbox)
 
     def __repr__(self) -> str:
         return "Area()"
@@ -91,6 +108,15 @@ class Area:
 
         area = Area(layers, base_layer_name=self.base_layer_name)
         area._datasets = self._datasets
+        area._terrain_bbox = self._terrain_bbox
+        if bbox:
+            if self._terrain_bbox is None:
+                area._terrain_bbox = tuple(bbox)
+            elif self._terrain_bbox:
+                w, s, e, n = self._terrain_bbox
+                w, s = max(w, bbox[0]), max(s, bbox[1])
+                e, n = min(e, bbox[2]), min(n, bbox[3])
+                area._terrain_bbox = (w, s, e, n) if w < e and s < n else ()
         return area
 
     def get_centroid(self) -> list[float]:
