@@ -75,6 +75,7 @@ nav:
           - 範囲を選択する・抽出する: library/area.ipynb
           - 都市モデルを表示する: library/preview.ipynb
           - データを処理する: library/data-processing.ipynb
+          - 地形と標高を扱う: library/terrain.ipynb
       # - Get Started:
       # - Usage:
       - 開発に参加する / バグ報告・機能要望: contributing.md
