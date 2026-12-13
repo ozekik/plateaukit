@@ -75,7 +75,9 @@ def area_from_bbox(self, bbox: list[float] | None = None):
             name: GeoDataFrameLayer(frame).get_area(bbox)
             for name, frame in _local_frames(self, bbox)
         }
-    return _area(self, layers)
+    area = _area(self, layers)
+    area._terrain_bbox = tuple(bbox) if bbox else None
+    return area
 
 
 def area_from_polygons(self, polygons: list[gpd.GeoDataFrame]):
@@ -106,7 +108,10 @@ def area_from_polygons(self, polygons: list[gpd.GeoDataFrame]):
         )
         for name, frame in _local_frames(self, bounds)
     }
-    return _area(self, layers)
+    area = _area(self, layers)
+    # The terrain query is rectangular, not a polygon mask.
+    area._terrain_bbox = tuple(bounds) if bounds else ()
+    return area
 
 
 def area_from_points(

@@ -54,6 +54,18 @@ class Dataset:
             )
         return self._gdf_cache[key]
 
+    @property
+    def terrain(self):
+        """Read the entire prebuilt terrain, independently of building layers."""
+        return self.get_terrain()
+
+    def get_terrain(self, bbox=None):
+        """Read prebuilt terrain, optionally clipped to a WGS84 bounding box."""
+        from ._storage import read_terrain
+
+        record = Config().datasets.get(self.dataset_id, {})
+        return read_terrain(record, self.dataset_id, bbox)
+
     def get_area(self):
         """Get the entire area of the dataset."""
 

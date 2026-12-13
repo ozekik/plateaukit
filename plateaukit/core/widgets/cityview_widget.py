@@ -7,6 +7,19 @@ from IPython.display import display
 import plateaukit.core as core
 
 
+def _view(data, mode, theme):
+    view = cv.MapView(theme=theme) if mode == "map" else cv.VirtualView(theme=theme)
+    view.layers = [cv.CityJSONLayer(data=data, format="cityjsonseq")]
+    view.update()
+    return view
+
+
+def show_terrain(terrain, *, mode="virtual", theme="light"):
+    from ._terrain import terrain_sequence
+
+    return _view("".join(terrain_sequence(terrain, header=True)), mode, theme)
+
+
 class CityViewWidget:
     def __init__(
         self,
@@ -14,24 +27,28 @@ class CityViewWidget:
         *,
         mode: Literal["virtual", "map"] = "virtual",
         theme: Literal["light", "dark"] = "light",
+        terrain: bool = False,
     ) -> None:
         from io import StringIO
 
         sink = StringIO()
-        area.to_cityjson(sink, target_epsg=4326, seq=True)
-        cjseq_data = sink.read()
+        if terrain:
+            from ._terrain import terrain_sequence
+
+            # One stream gives buildings and terrain a shared origin. Never
+            # ground buildings independently or add terrain Z to absolute Z.
+            names = [name for name in area.layers if name != "dem"]
+            if names:
+                area.to_cityjson(sink, types=names, target_epsg=4326, seq=True)
+                sink.seek(0, 2)
+            sink.writelines(terrain_sequence(area.terrain, header=not names))
+        else:
+            area.to_cityjson(sink, target_epsg=4326, seq=True)
+        cjseq_data = sink.getvalue()
 
         self.cjseq_data = cjseq_data
 
-        if mode == "map":
-            self.cityview = cv.MapView(theme=theme)
-        else:
-            self.cityview = cv.VirtualView(theme=theme)
-
-        layers = [cv.CityJSONLayer(data=cjseq_data, format="cityjsonseq")]
-        self.cityview.layers = layers
-        self.cityview.update()
-
+        self.cityview = _view(cjseq_data, mode, theme)
         self.widget = self.cityview
 
         # TODO: Fix code below; somehow not working in Google Colab

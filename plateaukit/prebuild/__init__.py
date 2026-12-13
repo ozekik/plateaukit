@@ -8,6 +8,7 @@ from plateaukit.config import Config
 from plateaukit.constants import EXPORT_TYPES
 from plateaukit.core.dataset import load_dataset
 from plateaukit.logger import logger
+from plateaukit.readers.citygml.source import DatasetSource
 
 from ._cityobjectsdb import _prebuild_cityobjects_db
 from ._dem import _prebuild_dem
@@ -58,13 +59,6 @@ def prebuild(
 ) -> None:
     """Prebuild a PLATEAU dataset for PlateauKit."""
 
-    try:
-        import pyogrio  # noqa: F401
-    except ImportError:
-        raise ImportError(
-            "Package `pyogrio` is required for prebuild. Please install it using `pip install pyogrio`."
-        ) from None
-
     console = get_console()
 
     if not dataset_id:
@@ -89,13 +83,21 @@ def prebuild(
     }
     data_dir = Path(config.data_dir)
     layers = [name for name in types if name != "dem"]
+    if layers:
+        try:
+            import pyogrio  # noqa: F401
+        except ImportError:
+            raise ImportError(
+                "Non-DEM prebuild requires pyogrio. Install it with `pip install pyogrio`."
+            ) from None
+
     outputs = {}
     with tempfile.TemporaryDirectory() as tdir:
         logger.debug(f"Temporary directory: {tdir}")
         directory = Path(tdir)
         _generate_layers(dataset_id, layers, directory, split)
 
-        if prebuild_cityobjects:
+        if layers and prebuild_cityobjects:
             path = str(data_dir / f"{dataset_id}.cityobjects.parquet")
             _prebuild_cityobjects_db(
                 dataset_id, path, types=layers, tmpdir=tdir, split=split
@@ -103,14 +105,19 @@ def prebuild(
             outputs["cityobjects"] = path
         if "dem" in types:
             path = str(data_dir / f"{dataset_id}.dem.parquet")
-            _prebuild_dem(dataset_id, path, tmpdir=tdir, split=split)
+            if not record.get("citygml"):
+                raise RuntimeError("Missing CityGML data")
+            dem_source = DatasetSource.from_path(record["citygml"], ["dem"], dataset_id)
+            with console.status("Writing terrain GeoParquet..."):
+                _prebuild_dem(dem_source, path)
             outputs["dem"] = path
 
         display_name = "GeoPackage files" if format == "gpkg" else "Parquet files"
         with console.status(f"Writing {display_name}..."):
-            outputs[format] = _persist_layers(
-                dataset_id, layers, directory, data_dir, format
-            )
+            if layers:
+                outputs[format] = _persist_layers(
+                    dataset_id, layers, directory, data_dir, format
+                )
             register_products(record, outputs, source, options)
             config.save()
         console.print(f"Writing {display_name}... [green]Done")

@@ -113,23 +113,6 @@ def test_prebuild_cityobjects(tmp_path):
     assert [key for key, _ in records] == ["家", "道", "家", "道"]
 
 
-def test_prebuild_dem(tmp_path):
-    from shapely.geometry import MultiPolygon, box
-
-    from plateaukit.prebuild._storage import write_layer
-
-    shape = MultiPolygon([box(1, 2, 3, 4), box(5, 6, 7, 8)])
-    frame = gpd.GeoDataFrame(
-        {"gmlId": ["a"], "type": ["ReliefFeature"]}, geometry=[shape], crs=4326
-    )
-    frame.to_file(tmp_path / "city.dem.geojsonl", driver="GeoJSONSeq")
-    path = tmp_path / "city.dem.parquet"
-    write_layer(tmp_path, "dem", path)
-    loaded = gpd.read_parquet(path)
-    assert list(loaded.geom_type) == ["Polygon", "Polygon"]
-    assert set(loaded.columns) == {"geometry"}
-
-
 def test_deck_renderers(frame):
     from plateaukit.core.area import Area, GeoDataFrameLayer
 

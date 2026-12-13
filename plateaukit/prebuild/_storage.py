@@ -21,11 +21,6 @@ def _frame(directory: Path, layer: str):
     if not frames:
         raise RuntimeError("Data is empty")
     frame = pd.concat(frames, ignore_index=True)
-    if layer == "dem":
-        return frame.drop(columns=["gmlId", "type"]).explode(
-            column="geometry", ignore_index=True
-        )
-
     centroid = frame.to_crs(3857).centroid.to_crs(4326)
     frame["longitude"] = centroid.x
     frame["latitude"] = centroid.y
