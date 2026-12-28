@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock
 
 import pytest
+import requests
 
 from plateaukit import installer
 from plateaukit.download import city_list, downloader
@@ -104,3 +105,16 @@ def test_atomic_download(tmp_path, monkeypatch, length):
             downloader.download_resource("id", tmp_path)
         assert dest.read_bytes() == b"old"
     assert list(tmp_path.iterdir()) == [dest]
+
+
+@pytest.mark.parametrize(
+    "status, message", [(503, "503 Server Error"), (200, "Expected JSON")]
+)
+def test_metadata_unavailable(monkeypatch, status, message):
+    response = requests.Response()
+    response.status_code = status
+    response.url = "https://example.org/resource_show"
+    response.raw = BytesIO(b"" if status == 503 else b"<html>Maintenance</html>")
+    monkeypatch.setattr(downloader.requests, "get", Mock(return_value=response))
+    with pytest.raises(requests.RequestException, match=message):
+        downloader.resource_url("id")

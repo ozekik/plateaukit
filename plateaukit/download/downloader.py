@@ -17,10 +17,15 @@ def _metadata(resource_id: str) -> dict:
     with requests.get(
         f"{API_URL}/action/resource_show", params={"id": resource_id}, timeout=30
     ) as response:
-        data = response.json()
+        response.raise_for_status()
+        try:
+            data = response.json()
+        except requests.exceptions.JSONDecodeError as exc:
+            raise requests.RequestException(
+                f"Expected JSON from CKAN at {response.url} (HTTP {response.status_code})"
+            ) from exc
         if not data["success"]:
             raise RuntimeError("Failed to download")
-        response.raise_for_status()
         return data["result"]
 
 

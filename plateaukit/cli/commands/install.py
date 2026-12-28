@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import click
+import requests
 from prettytable import PrettyTable
 
 from plateaukit.config import Config
@@ -145,6 +146,8 @@ def install_cmd(
     if dataset_id:
         try:
             install_dataset(dataset_id, format=format, local=local, force=force)
+        except requests.RequestException as e:
+            raise click.ClickException(str(e)) from e
         except Exception as e:  # noqa: BLE001 - map installer failures to CLI usage errors
             raise click.UsageError(str(e))
 
